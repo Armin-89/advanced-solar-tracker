@@ -2,6 +2,8 @@
 
 Einachsige Sonnennachführung für wandmontierte PV-Module: Ein Home-Assistant-Blueprint berechnet den optimalen Neigungswinkel aus dem Sonnenstand, ein ESP32 mit Relaismodul fährt zwei 12-V-Linearantriebe, ein zweiter ESP32 mit MPU6050 misst den echten Winkel am Panel.
 
+[![Spendier mir einen Kaffee](https://img.shields.io/badge/☕_Kaffee_spendieren-PayPal-00457C?logo=paypal&logoColor=white)](https://www.paypal.me/Armin984)
+
 [![Blueprint importieren](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/create-link/?redirect=blueprint_import&blueprint_url=https%3A%2F%2Fgithub.com%2FArmin-89%2Fadvanced-solar-tracker%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fadvanced_solar_tracker.yaml)
 
 | Teil | Version | Ordner |
@@ -74,6 +76,12 @@ Danach daraus eine Automation erstellen und die Felder ausfüllen. Dezimalzahlen
 
 ### 4. Dashboard-Kachel (optional)
 Benötigt [button-card](https://github.com/custom-cards/button-card) aus HACS. Inhalt von [`dashboard/tracker-kachel.yaml`](dashboard/tracker-kachel.yaml) als manuelle Karte einfügen und Entitäten anpassen.
+
+---
+
+## ☕ Unterstützen
+
+Dir gefällt das Projekt und es spart dir Strom? Über einen Kaffee freue ich mich: [paypal.me/Armin984](https://www.paypal.me/Armin984). Freiwillig, das Projekt bleibt kostenlos.
 
 ---
 
