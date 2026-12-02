@@ -1,0 +1,5 @@
+# Echte Zugangsdaten niemals committen
+secrets.yaml
+esphome/secrets.yaml
+.esphome/
+*.bin

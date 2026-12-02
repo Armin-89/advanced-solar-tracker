@@ -1,0 +1,127 @@
+# ═══════════════════════════════════════════════════════════
+#  Winkelmesser – ESPHome | Version v1.1.0 | Armin Müller
+#  Zeichnung: PV-TRK-E-001 (Verdrahtungsplan Blatt 2/2)
+#
+#  ── ANSCHLUSSBELEGUNG ESP32-C3 SuperMini ──────────────────
+#   GPIO8  → MPU6050 SDA      I²C Datenleitung
+#   GPIO9  → MPU6050 SCL      I²C Taktleitung
+#   GPIO10 → Status-LED (invertiert)
+#   3V3    → MPU6050 VCC
+#   GND    → MPU6050 GND
+#   MPU6050 Adresse: 0x68 (AD0 offen/GND)
+#
+#  ── MONTAGE ───────────────────────────────────────────────
+#   Sensor am OBEREN Panelende nahe dem Drehpunkt.
+#   Dort ist die Bewegungsamplitude am kleinsten (weniger
+#   Störbeschleunigung durch Wind/Anlauf) und die Zuleitung
+#   macht den Schwenkweg nicht mit.
+#
+#  ── LIEFERT AN DEN PV-TRACKER ─────────────────────────────
+#   sensor.solar_tracker_sensor_pv_neigungswinkel
+#   Fällt dieser ESP aus → PV-Tracker geht in den Notlauf
+#
+#  ── ÄNDERUNGEN ────────────────────────────────────────────
+#  v1.1.0: Reaktionszeit halbiert
+#          - update_interval 0.5s → 0.2s
+#          - Mittelungsfenster dadurch 2.5s → 1.0s,
+#            Nachlauf ~1.25s → ~0.5s (Ursache fürs
+#            Überschießen und fürs "Weiterlaufen" der
+#            Cover-Anzeige nach dem Stopp)
+#          - delta 0.3 → 0.2 (kleinere Totzone)
+#          - Winkel-Offset als Substitution statt fest 69.0
+#          - Temperatur auf 60s gedrosselt (kein Nutzen in 0.2s)
+# ═══════════════════════════════════════════════════════════
+
+substitutions:
+  device_name: winkelmesser
+  friendly_name: Winkelmesser
+  # Nullpunkt-Abgleich Neigungswinkel.
+  # Anpassen, wenn der Sensor neu montiert wurde oder der
+  # angezeigte Wandwinkel nicht mit der Messung übereinstimmt.
+  winkel_offset: "69.0"
+
+esphome:
+  name: ${device_name}
+  friendly_name: ${friendly_name}
+
+esp32:
+  board: esp32-c3-devkitm-1
+  variant: esp32c3
+  framework:
+    type: arduino
+
+logger:
+  level: DEBUG
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  power_save_mode: NONE
+  fast_connect: true
+
+captive_portal:
+
+status_led:
+  pin:
+    number: GPIO10
+    inverted: true
+
+api:
+  encryption:
+    key: !secret api_key_winkelmesser
+  # Startet den ESP neu, wenn 15 Min keine API-Verbindung besteht
+  reboot_timeout: 15min
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+i2c:
+  sda: 8
+  scl: 9
+  scan: true
+
+binary_sensor:
+  - platform: status
+    name: "Solar Tracker Online Status"
+
+sensor:
+  - platform: mpu6050
+    address: 0x68
+    update_interval: 0.2s
+    accel_x:
+      name: "PV Rollwinkel"
+      unit_of_measurement: "°"
+      accuracy_decimals: 1
+      force_update: true
+      filters:
+        - lambda: return (asin(max(-1.0f, min(1.0f, x / 9.80665f))) * 180.0f / PI);
+        - lambda: return x * -1.0;
+        - lambda: return max(0.0f, x);
+        - sliding_window_moving_average:
+            window_size: 5
+            send_every: 1
+        - delta: 0.2
+    accel_y:
+      name: "PV Neigungswinkel"
+      unit_of_measurement: "°"
+      accuracy_decimals: 1
+      force_update: true
+      filters:
+        - lambda: return (asin(max(-1.0f, min(1.0f, x / 9.80665f))) * 180.0f / PI);
+        - lambda: return ${winkel_offset}f - abs(x);
+        - sliding_window_moving_average:
+            window_size: 5
+            send_every: 1
+        - delta: 0.2
+    temperature:
+      name: "PV Sensor Temperatur"
+      filters:
+        - throttle: 60s
+
+  - platform: uptime
+    name: "Solar Tracker Uptime"
+
+  - platform: wifi_signal
+    name: "Solar Tracker WiFi Signal"
+    update_interval: 60s

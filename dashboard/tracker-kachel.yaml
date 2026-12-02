@@ -1,0 +1,140 @@
+# Dashboard-Kachel "Advanced Solar Tracker"
+# Voraussetzung: custom:button-card (HACS)
+# Entitäten an die eigene Installation anpassen:
+#   input_boolean.automatikmodus, sensor.solar_tracker_sensor_pv_neigungswinkel,
+#   sensor.windgeschwindigkeit, sensor.aussentemperatur, binary_sensor.regensensor,
+#   weather.home, sensor.lichtsensor_luminance
+
+type: custom:button-card
+entity: input_boolean.automatikmodus
+name: 🛰️ Advanced Solar Tracker
+show_state: false
+styles:
+  card:
+    - height: 120px
+    - border-radius: 15px
+    - background-color: rgba(20, 20, 20, 0.8)
+    - transition: all 0.5s ease
+  grid:
+    - grid-template-areas: '"i n" "i s" "i winkel"'
+    - grid-template-columns: 1fr 2fr
+    - grid-template-rows: 1fr 1fr 1fr
+  name:
+    - justify-self: start
+    - font-weight: bold
+    - font-size: 15px
+    - align-self: end
+  label:
+    - justify-self: start
+    - font-size: 12px
+    - align-self: start
+  custom_fields:
+    winkel:
+      - justify-self: start
+      - font-size: 11px
+      - color: rgba(255, 255, 255, 0.5)
+      - font-family: monospace
+state:
+  - value: 'off'
+    icon: mdi:solar-panel-large
+    styles:
+      icon:
+        - color: '#ff4444'
+      card:
+        - border: 1px solid
+    label: '🔴 MODUS: MANUELL'
+  - operator: template
+    value: |
+      [[[ 
+        const wind = states['sensor.windgeschwindigkeit'] && parseFloat(states['sensor.windgeschwindigkeit'].state) > 45;
+        const regen = states['binary_sensor.regensensor']?.state === 'on' || ['rainy', 'pouring'].includes(states['weather.home']?.state);
+        const frost = states['sensor.aussentemperatur'] && parseFloat(states['sensor.aussentemperatur'].state) < 0.5;
+        return wind || regen || frost;
+      ]]]
+    styles:
+      icon:
+        - color: '#ff4444'
+        - animation: |
+            [[[
+              if (parseFloat(states['sensor.windgeschwindigkeit']?.state) > 45) return 'wind-spin 0.8s linear infinite';
+              if (states['binary_sensor.regensensor']?.state === 'on') return 'rain-drop 2s ease-in-out infinite';
+              return 'frost-glow 3s ease-in-out infinite';
+            ]]]
+      card:
+        - border: 1px solid
+    icon: |
+      [[[
+        if (parseFloat(states['sensor.windgeschwindigkeit']?.state) > 45) return "mdi:weather-windy";
+        if (states['binary_sensor.regensensor']?.state === 'on') return "mdi:weather-pouring";
+        if (parseFloat(states['sensor.aussentemperatur']?.state) < 0.5) return "mdi:snowflake";
+        return "mdi:alert-circle";
+      ]]]
+    label: |
+      [[[ 
+        if (parseFloat(states['sensor.windgeschwindigkeit']?.state) > 45) return "🌬️ ALARM: WIND-STOPP";
+        if (states['binary_sensor.regensensor']?.state === 'on') return "🌧️ STATUS: REGEN-PARK";
+        if (parseFloat(states['sensor.aussentemperatur']?.state) < 0.5) return "❄️ STATUS: FROST-STOPP";
+        return "⚠️ WETTER-SCHUTZ";
+      ]]]
+  - operator: template
+    value: |
+      [[[ 
+        return states['sun.sun'].attributes.elevation < -1 || 
+               (states['sensor.lichtsensor_luminance'] && states['sensor.lichtsensor_luminance'].state < 4000)
+      ]]]
+    icon: mdi:weather-night
+    styles:
+      icon:
+        - color: '#ffbb33'
+        - animation: night-breath 4s ease-in-out infinite
+      card:
+        - border: 1px solid
+    label: 🟡 WARTEN (Nacht)
+  - operator: default
+    icon: mdi:solar-panel-bright
+    styles:
+      icon:
+        - color: |
+            [[[ 
+              if (states['sensor.solar_tracker_sensor_pv_neigungswinkel'].state === 'unavailable') return "#ffbb33";
+              return "#00C851";
+            ]]]
+        - filter: drop-shadow(0 0 15px
+        - animation: pulse 2.5s infinite
+      card:
+        - border: 1px solid
+    label: |
+      [[[ 
+        if (states['sensor.solar_tracker_sensor_pv_neigungswinkel'].state === 'unavailable') return "🛰️ STATUS: BACKUP-MODE";
+        return "🟢 STATUS: TRACKING (OK)";
+      ]]]
+custom_fields:
+  winkel: |
+    [[[
+      const state = states['sensor.solar_tracker_sensor_pv_neigungswinkel'].state;
+      if (state === 'unavailable' || state === 'unknown') return "📐 Winkel: -- (Offline)";
+      return `📐 Winkel: ${parseFloat(state).toFixed(1)}°`;
+    ]]]
+extra_styles: |
+  @keyframes pulse {
+    0% { transform: scale(1); opacity: 0.8; }
+    50% { transform: scale(1.08); opacity: 1; }
+    100% { transform: scale(1); opacity: 0.8; }
+  }
+  @keyframes wind-spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+  @keyframes rain-drop {
+    0%, 100% { transform: translateY(0); opacity: 1; }
+    50% { transform: translateY(5px); opacity: 0.7; }
+  }
+  @keyframes frost-glow {
+    0%, 100% { opacity: 1; filter: drop-shadow(0 0 2px #fff); }
+    50% { opacity: 0.4; filter: drop-shadow(0 0 10px #74b9ff); }
+  }
+  @keyframes night-breath {
+    0%, 100% { opacity: 0.6; transform: scale(1); }
+    50% { opacity: 1; transform: scale(1.05); }
+  }
+show_label: true

@@ -1,0 +1,2897 @@
+blueprint:
+  name: "Advanced Solar Tracker v1.6.23"
+  description: |
+    # ☀️ Advanced Solar Tracker v1.6.23
+
+    **Autoren:** Armin Müller & Claude
+
+    ---
+
+    ## 🔧 Funktionen
+
+    **⏰ Morgen-Nullung**
+    Täglich zur eingestellten Uhrzeit fährt das Panel zurück an die Wand (Cover 0%).
+    Danach startet das Tracking automatisch. Mit Sensor-Verifikation nach der Fahrt.
+    Bei Frost, Regen, Sturm oder Unwetter wird nicht genullt, sondern verschoben.
+
+    **❄️🌧️ Nullung verschieben und nachholen**
+    Herrscht zur Nullungs-Uhrzeit Frost (unter 0,5°C), Regen, Sturm oder Unwetter,
+    wird die Nullung vorgemerkt (Helfer "Nullung ausstehend") und per Push gemeldet.
+    Nachgeholt wird sie automatisch, sobald nichts davon mehr anliegt – egal wie spät,
+    von der Nullungs-Uhrzeit bis Sonnenuntergang. Geprüft wird bei jedem Sonnen-,
+    Wetter- und Temperatur-Trigger, also alle paar Minuten.
+    Passt es bis Sonnenuntergang nicht, holt die nächste Morgen-Nullung es nach.
+    Manuell auslösbar per input_boolean (bei Frost/Regen/Sturm bleibt die Nullung
+    vorgemerkt und startet, sobald es passt).
+
+    **☀️ Sonnen-Tracking via sun.sun**
+    Berechnet den optimalen Panelwinkel aus Sonnenelevation und Azimut-Differenz.
+    Physikalisch korrekte Formel für horizontale E-W Achse (wandmontiert).
+    Trigger bei jeder Elevation-Änderung (ca. alle 2–3 Minuten).
+
+    **📐 Sensor-Tracking (Fall A)**
+    Wenn Ist-Winkel-Sensor online: Panel fährt in Richtung Ziel und stoppt
+    automatisch wenn Sensor den Zielwinkel erreicht (Timeout 15s).
+    Anker werden beim Ausfahren automatisch kalibriert.
+
+    **📦 Anker-Fallback (Fall B)**
+    Wenn Sensor offline: Cover fährt auf berechnete Position via Ankertabelle.
+    Lineare Interpolation zwischen konfigurierten Ankerpunkten.
+
+    **⚓ Adaptives Anker-System**
+    Bis zu 6 Ankerpunkte (10° bis 60°) als input_number Helfer.
+    Werden beim Ausfahren mit Sensor automatisch kalibriert.
+    Kalibrierung Punkt-für-Punkt: jeder Winkel wird 3× gemessen und gemittelt.
+
+    **🚨 Prioritätssystem Prio 0 bis 7**
+    0 Notfall (Hagel/Gewitter) – Sofortige Sicherheitsfahrt
+    1 Wind über Limit – Sicherheitsfahrt
+    2 Regen – Regenreinigung dann Sicherheitsfahrt
+    3 Frost – Pause mit Nachhol-Logik
+    4 Automatik aus – Tracking pausiert
+    5 Abend (Sonne unter Horizont) – Parkwinkel → warten auf PV < Schwelle → Einfahren
+    (oder optional: weiches lineares Absenken Parkwinkel → Wandwinkel je nach Restleistung)
+    Note: Parkwinkel als Untergrenze nachmittags – Tracking fährt nie tiefer als Parkwinkel
+    (mit "Adaptiver Parkwinkel" nur an Tagen, an denen die Sonne abends hinter das Panel wandert)
+    7 Normal – Tracking
+
+    **🅿️ Parkwinkel**
+    Bei seitlicher Sonne (cos_az ≤ 0) bleibt das Panel auf dem einstellbaren Parkwinkel
+    statt auf Wandwinkel einzufahren.
+    Abends wartet das Panel auf Parkwinkel bis PV-Leistung unter Einfahrschwelle fällt.
+    Dann erst wird auf Wandwinkel eingefahren – kein fixer Timeout.
+    Ob der Parkwinkel an einem Tag überhaupt gebraucht wird, entscheidet der
+    "Adaptive Parkwinkel" (siehe unten).
+
+    **🧭 Adaptiver Parkwinkel (optional, Standard AN)**
+    Der Parkwinkel wird nur genutzt, wenn die Sonne am Abend noch bei nutzbarer Höhe
+    (Standard 5°) seitlich/hinter die Panelebene wandert (Azimut-Differenz ≥ Grenzwert,
+    Standard 90°). Die letzten Minuten vor Sonnenuntergang zählen bewusst nicht.
+    Bleibt die Sonne bis zum Sonnenuntergang vor dem Panel (typisch im Winterhalbjahr),
+    folgt das Panel dem Sonnenverlauf normal bis zum Wandwinkel – ohne Parken auf
+    Parkwinkel und ohne Warten auf die Einfahrschwelle. Wird automatisch aus Datum und
+    Standort (zone.home) berechnet, ändert sich also mit den Jahreszeiten von selbst
+    und kann ganzjährig eingeschaltet bleiben. Im Sommer, wenn die Sonne hinter das
+    Panel wandert, verhält sich alles wie bisher. Wer immer den festen Parkwinkel
+    möchte, schaltet den Schalter AUS.
+    Einstellbar: "Hinterlauf-Grenze" (Standard 90°) und "Referenz-Sonnenhöhe" (Standard 5°).
+
+    **🌇 Weiches Abend-Absenken (optional, Standard AUS)**
+    Statt des harten Sprungs Parkwinkel → Wandwinkel folgt der Winkel abends linear
+    der Restleistung: bei der Absenk-Startleistung steht das Panel auf Parkwinkel,
+    bei 0 W auf Wandwinkel (voll eingefahren), dazwischen gleitend.
+    Startleistung frei einstellbar (Faustregel: Parkwinkel-Gradzahl in Watt, z.B. 35° → 35 W;
+    größere Anlagen höher). Absenk-Bewegungen dürfen die Hysterese unterlaufen.
+    Das Absenken geht nur nach unten (Ratsche): Steigt die Leistung durch das
+    Einfahren wieder an (flacheres Panel = kurz mehr Leistung), fährt das Panel
+    NICHT wieder aus, sondern bleibt stehen – auch dann nicht, wenn die Leistung
+    wieder über die Startleistung steigt. Kein Pendeln mehr am Abend.
+    Steht das Panel nachmittags einmal unter Parkwinkel, hebt es nur noch der echte
+    Tracking-Winkel wieder an, nicht der Parkwinkel.
+    Hinweis: Wird nicht genutzt, wenn die Sonne am Abend vor dem Panel bleibt
+    (Adaptiver Parkwinkel) – dann fährt das Panel direkt normal bis zum Wandwinkel.
+    Empfohlen nur, wenn die Abendsonne noch flach aufs Panel trifft (Süd/West) –
+    reine Ost-Anlagen lassen die Funktion aus.
+
+    **🛡️ Relais-Sicherheitssystem**
+    Zwangsabschaltung nach max. 150s pro Fahrbefehl.
+    Watchdog prüft jede Minute – Zwangsabschaltung nach 120s.
+    Bei HA-Neustart werden beide Relais sofort abgeschaltet.
+
+    **🔍 Cover 0% Nullcheck**
+    Bei jeder Ankunft in Cover 0% wird der Sensor-Winkel geprüft.
+    Weicht er vom Wandwinkel ab, wird automatisch per Relais nachgezogen.
+
+    **🔍 Sensor-Wandcheck (nur Cover-Modus)**
+    Sensor zeigt Wandwinkel stabil für 1 Minute aber Cover nicht bei 0%
+    → automatische Cover-Positionskorrektur + Logbuch + Push.
+    Greift nur, wenn das Panel an der Wand stehen soll (kein Tracking oder
+    Zielwinkel = Wandwinkel). Im ESP32 Grad-Modus abgeschaltet, weil sich die
+    Cover-Position dort nicht aktualisiert.
+
+    **▶️ Automatische Wiederaufnahme**
+    Stört 1 Minute lang nichts mehr (kein Unwetter, Wind, Regen, Frost, Automatik an,
+    nicht Abend), wird sofort nachgeführt und eine vorgemerkte Nullung geprüft –
+    ohne auf den nächsten Sonnen-Trigger zu warten. Still, ohne eigenen Push.
+
+    **🎯 ESP32 Grad-Modus**
+    Optionaler Zielwinkel-Modus für ESP32-Steuerung.
+    Blueprint schreibt Zielwinkel direkt in Grad auf eine number-Entität.
+    ESP32 fährt eigenständig bis Sensor den Winkel meldet.
+    Rückwärtskompatibel: ohne Zielwinkel-Entität läuft klassischer Cover % Modus.
+
+    **🌧️ Regenreinigung**
+    Einstellbare Wartezeit bevor Sicherheitsfahrt bei Regen (0 = sofort einfahren).
+    Panel wird vom Regen gespült bevor es einfährt.
+    Nach der Wartezeit: 2. Prüfung – wenn Regen vorbei läuft Tracking weiter.
+    Notfall und Wind fahren immer sofort ein – nur Regen wartet.
+
+    **⚗️ Effizienz & Bifazial**
+    POA-basierte Effizienzberechnung (GHI × cos Einfallswinkel).
+    Bifazial-Bonus mit winkelabhängiger Albedo (Wand + Boden getrennt).
+    Temperaturkorrektur via Typenschild-Koeffizient (Pmp).
+    Push-Warnung bei Verschmutzung: Effizienz liegt 45 Minuten durchgehend unter
+    dem Schmutzlimit (kurze Einbrüche durch Wolken oder flache Sonne zählen nicht).
+    Push-Warnung bei Überhitzung.
+
+    **📱 Push-Nachrichten (optional)**
+    Sicherheitsfahrt, Nullung, Abend, Frost, stündlicher Status.
+    Kein Push-Spam wenn Automatik ausgeschaltet.
+
+    **📓 Logbuch**
+    Jede Aktion wird im HA-Logbuch und im konfigurierten input_text gespeichert.
+
+    ---
+
+    ## 🧰 Benötigte Helfer (vor Einrichtung in HA anlegen!)
+
+    **Pflicht:**
+    - `input_boolean.nullung_ausstehend` – Frost-Merker
+
+    **Logbuch:**
+    - `input_text` (beliebiger Name) – letzte Statusmeldung (max. 255 Zeichen)
+
+    **Automatik:**
+    - `input_boolean` oder `switch` – Tracking ein/aus
+
+    **Ankerpunkte (optional, je nach Konfiguration):**
+    - `input_number` Ankerpunkt 10° (min 0, max 100, Schrittweite 1, Einheit %)
+    - `input_number` Ankerpunkt 20° (min 0, max 100, Schrittweite 1, Einheit %)
+    - `input_number` Ankerpunkt 30° (min 0, max 100, Schrittweite 1, Einheit %)
+    - `input_number` Ankerpunkt 40° (min 0, max 100, Schrittweite 1, Einheit %)
+    - `input_number` Ankerpunkt 50° (min 0, max 100, Schrittweite 1, Einheit %)
+    - `input_number` Ankerpunkt 60° (min 0, max 100, Schrittweite 1, Einheit %)
+
+    **Hinweis:** Änderungslog siehe CHANGELOG.md.
+  domain: automation
+  author: Armin & Claude
+  homeassistant:
+    min_version: "2024.6.0"
+
+  input:
+
+    section_system:
+      name: "🏷️ 1. System Identifikation"
+      icon: mdi:identifier
+      collapsed: false
+      input:
+        system_name:
+          name: "System Name"
+          default: "Solar Tracker"
+          selector:
+            text: {}
+        logbuch:
+          name: "📝 Log-Text Entität"
+          selector:
+            entity:
+              domain: input_text
+        nullung_uhrzeit:
+          name: "⏰ Nullungs-Uhrzeit"
+          default: "07:15:00"
+          selector:
+            time: {}
+
+    section_frost:
+      name: "❄️ 2. Frost-Schutz"
+      icon: mdi:snowflake
+      collapsed: false
+      input:
+        aussentemperatur:
+          name: "🌡️ Außentemperatur"
+          description: "Sensor für Frost-Erkennung (Schwelle 0,5°C)"
+          selector:
+            entity:
+              domain: sensor
+              device_class: temperature
+        nullung_ausstehend:
+          name: "🔄 Nullung ausstehend (Helfer)"
+          description: "input_boolean – wird gesetzt, wenn die Nullung wegen Frost, Regen, Sturm oder Unwetter verschoben wird, und nach der Nachhol-Nullung gelöscht. Nachgeholt wird automatisch, sobald nichts davon mehr anliegt (von der Nullungs-Uhrzeit bis Sonnenuntergang). Manuelles Einschalten löst eine Nullung aus, sobald das Wetter passt. Wird bis Sonnenuntergang nichts nachgeholt, setzt die nächste Morgen-Nullung den Helfer zurück."
+          selector:
+            entity:
+              domain: input_boolean
+
+    section_regen:
+      name: "🌧️ 3. Regen-Management"
+      icon: mdi:weather-rainy
+      collapsed: false
+      input:
+        wetterdienst:
+          name: "🌤️ Wetter-Entität"
+          description: "Weather-Entity – Pflicht; Fallback wenn kein direkter Sensor"
+          selector:
+            entity:
+              domain: weather
+        regensensor:
+          name: "🌧️ Regensensor (Hardware)"
+          description: "Direkter Sensor bevorzugt – übertrumpft Wetterdienst komplett"
+          default: ""
+          selector:
+            entity:
+              domain: binary_sensor
+        regen_wartezeit:
+          name: "⏱️ Regen-Wartezeit (Minuten)"
+          description: "Wartezeit bevor das Panel bei Regen einfährt. 0 = sofort."
+          default: 5
+          selector:
+            number:
+              min: 0
+              max: 60
+              step: 1
+              unit_of_measurement: "min"
+              mode: slider
+
+    section_wind:
+      name: "💨 4. Wind-Schutz"
+      icon: mdi:weather-windy
+      collapsed: false
+      input:
+        windsensor:
+          name: "💨 Windsensor (Hardware)"
+          description: "Windgeschwindigkeit – wenn leer: Wetterdienst-Fallback"
+          default: ""
+          selector:
+            entity:
+              domain: sensor
+              device_class: wind_speed
+        windlimit:
+          name: "⚠️ Windlimit (km/h)"
+          description: "Sicherheitsfahrt ab dieser Windgeschwindigkeit"
+          default: 50
+          selector:
+            number:
+              min: 10
+              max: 150
+              step: 1
+              unit_of_measurement: "km/h"
+              mode: slider
+
+    section_lux:
+      name: "☀️ 5. Helligkeit"
+      icon: mdi:brightness-7
+      collapsed: true
+      input:
+        lux_sensor_wetterstation:
+          name: "💡 Lux Sensor Wetterstation (optional)"
+          default: ""
+          selector:
+            entity:
+              domain: sensor
+              device_class: illuminance
+        lux_schwelle:
+          name: "🔆 Lux Schwelle (lx)"
+          description: "Mindesthelligkeit für Tracking – 0 = deaktiviert"
+          default: 1000
+          selector:
+            number:
+              min: 0
+              max: 100000
+              step: 100
+              unit_of_measurement: "lx"
+              mode: slider
+
+    section_pv:
+      name: "⚡ 6. PV-Anlage"
+      icon: mdi:solar-panel
+      collapsed: true
+      input:
+        pv_platte_1:
+          name: "🔆 PV Platte 1 (Pflicht)"
+          selector:
+            entity:
+              domain: sensor
+              device_class: power
+        pv_platte_2:
+          name: "🔆 PV Platte 2 (optional)"
+          default: ""
+          selector:
+            entity:
+              domain: sensor
+              device_class: power
+        pv_platte_3:
+          name: "🔆 PV Platte 3 (optional)"
+          default: ""
+          selector:
+            entity:
+              domain: sensor
+              device_class: power
+        pv_platte_4:
+          name: "🔆 PV Platte 4 (optional)"
+          default: ""
+          selector:
+            entity:
+              domain: sensor
+              device_class: power
+        panel_einzelleistung:
+          name: "⚡ Panel Einzelleistung (Wp)"
+          description: "Nennleistung eines einzelnen Panels laut Typenschild"
+          default: 440
+          selector:
+            number:
+              min: 50
+              max: 1000
+              step: 5
+              unit_of_measurement: "Wp"
+              mode: box
+        panel_anzahl:
+          name: "🔢 Anzahl Panels"
+          description: "Nennleistung gesamt wird automatisch berechnet"
+          default: 1
+          selector:
+            number:
+              min: 1
+              max: 20
+              step: 1
+              mode: box
+        panel_laenge:
+          name: "📏 Panel Länge (m)"
+          description: "Länge eines Panels in Metern. ⚠️ Dezimaltrennzeichen: Punkt (z.B. 1.722 nicht 1,722)"
+          default: 1.722
+          selector:
+            number:
+              min: 0.5
+              max: 3.0
+              step: 0.001
+              unit_of_measurement: "m"
+              mode: box
+        panel_breite:
+          name: "📏 Panel Breite (m)"
+          description: "Breite eines Panels in Metern. ⚠️ Dezimaltrennzeichen: Punkt (z.B. 1.134 nicht 1,134)"
+          default: 1.134
+          selector:
+            number:
+              min: 0.5
+              max: 2.0
+              step: 0.001
+              unit_of_measurement: "m"
+              mode: box
+        wirkungsgrad:
+          name: "⚡ Wirkungsgrad (%)"
+          description: "Wirkungsgrad laut Typenschild (Module Efficiency). Dezimaltrennzeichen: Punkt (z.B. 22.53 nicht 22,53)"
+          default: 22.02
+          selector:
+            number:
+              min: 5.0
+              max: 30.0
+              step: 0.01
+              unit_of_measurement: "%"
+              mode: box
+        temperaturkoeffizient:
+          name: "🌡️ Temperaturkoeffizient Pmp (%/°C)"
+          description: "Leistungsverlust pro °C über 25°C – nur Pmp Wert laut Typenschild. ⚠️ Dezimaltrennzeichen: Punkt (z.B. -0.30 nicht -0,30)"
+          default: -0.30
+          selector:
+            number:
+              min: -0.6
+              max: -0.1
+              step: 0.01
+              unit_of_measurement: "%/°C"
+              mode: box
+        panel_temp_sensor:
+          name: "🌡️ Paneltemperatur Sensor (optional)"
+          description: "Temperatursensor am/unter dem Panel – z.B. vom Winkelmesser"
+          default: ""
+          selector:
+            entity:
+              domain: sensor
+              device_class: temperature
+        ueberhitzung_schwelle:
+          name: "🔥 Überhitzungs-Schwelle (°C)"
+          description: "Info-Push ab dieser Paneltemperatur (kein Einfahren – nur Warnung). Max. Betrieb laut Typenschild: 85°C"
+          default: 75
+          selector:
+            number:
+              min: 40
+              max: 100
+              step: 1
+              unit_of_measurement: "°C"
+              mode: slider
+        solar_radiation:
+          name: "🌞 Solar Radiation Sensor (optional)"
+          description: "W/m² – für POA-basierte Effizienzberechnung"
+          default: ""
+          selector:
+            entity:
+              domain: sensor
+        lux_sensor_panel:
+          name: "💡 Lux Sensor Panel (optional)"
+          description: "Direktmessung am Panel"
+          default: ""
+          selector:
+            entity:
+              domain: sensor
+              device_class: illuminance
+
+    section_standort:
+      name: "🧭 7. Standort"
+      icon: mdi:compass
+      collapsed: false
+      input:
+        azimut:
+          name: "🧭 Azimut Ausrichtung"
+          description: "Blickrichtung der Panel-Front (0=N, 90=O, 180=S, 270=W)"
+          default: 180
+          selector:
+            number:
+              min: 0
+              max: 359
+              step: 1
+              unit_of_measurement: "deg"
+              mode: slider
+
+    section_push:
+      name: "📱 8. Push-Nachrichten"
+      icon: mdi:bell
+      collapsed: true
+      input:
+        push_ziel:
+          name: "📲 Push Ziel (optional)"
+          description: "notify-Service z.B. notify.mobile_app_mein_handy"
+          default: ""
+          selector:
+            text: {}
+        push_wetterwarnung:
+          name: "🌩️ Push: Sicherheitsfahrt und Wetter"
+          default: true
+          selector:
+            boolean: {}
+        push_stundlicher_status:
+          name: "📊 Push: Stündlicher Status"
+          default: false
+          selector:
+            boolean: {}
+        push_warnung:
+          name: "⚠️ Push: Allgemeine Warnungen und Status"
+          default: true
+          selector:
+            boolean: {}
+
+    section_hardware:
+      name: "🔧 9. Hardware"
+      icon: mdi:cog
+      collapsed: false
+      input:
+        fahrzeit_reset:
+          name: "⏱️ Fahrzeit Reset (Sekunden)"
+          description: "Zeit bis Panel sicher an Wand anliegt. Max. 150s"
+          default: 60
+          selector:
+            number:
+              min: 5
+              max: 149
+              step: 1
+              unit_of_measurement: "s"
+              mode: box
+        relais_einfahren:
+          name: "🔴 Relais Einfahren"
+          selector:
+            entity:
+              domain: switch
+        relais_ausfahren:
+          name: "🟢 Relais Ausfahren"
+          selector:
+            entity:
+              domain: switch
+        heber:
+          name: "🏗️ Heber (Cover Entity)"
+          description: "Cover-Aktor – 0% = Wand, 100% = Maximalwinkel"
+          selector:
+            entity:
+              domain: cover
+        zielwinkel_entity:
+          name: "🎯 Zielwinkel Entität (optional)"
+          description: "number-Entität für ESP32 Grad-Modus. Leer = klassischer Cover % Modus."
+          default: ""
+          selector:
+            entity:
+              domain: number
+
+    section_anker:
+      name: "⚓ 10. Ankerpunkte"
+      icon: mdi:anchor
+      collapsed: true
+      input:
+        ankerpunkt_10:
+          name: "📍 Ankerpunkt 10°"
+          default: ""
+          selector:
+            entity:
+              domain: input_number
+        ankerpunkt_20:
+          name: "📍 Ankerpunkt 20°"
+          default: ""
+          selector:
+            entity:
+              domain: input_number
+        ankerpunkt_30:
+          name: "📍 Ankerpunkt 30°"
+          default: ""
+          selector:
+            entity:
+              domain: input_number
+        ankerpunkt_40:
+          name: "📍 Ankerpunkt 40°"
+          default: ""
+          selector:
+            entity:
+              domain: input_number
+        ankerpunkt_50:
+          name: "📍 Ankerpunkt 50°"
+          default: ""
+          selector:
+            entity:
+              domain: input_number
+        ankerpunkt_60:
+          name: "📍 Ankerpunkt 60°"
+          default: ""
+          selector:
+            entity:
+              domain: input_number
+        anker_einfrieren:
+          name: "🔒 Anker einfrieren"
+          description: "EIN: Ankerpunkte nicht überschreiben. Tipp: nach Kalibrierung aktivieren."
+          default: false
+          selector:
+            boolean:
+
+    section_tracking:
+      name: "🎯 11. Tracking Parameter"
+      icon: mdi:sun-compass
+      collapsed: false
+      input:
+        automatik_schalter:
+          name: "⏯️ Automatik Schalter"
+          selector:
+            entity:
+              domain:
+                - input_boolean
+                - switch
+        ist_winkel_sensor:
+          name: "📐 Ist-Winkel Sensor (optional)"
+          default: ""
+          selector:
+            entity:
+              domain: sensor
+        drift_toleranz:
+          name: "↔️ Drift Toleranz (Grad)"
+          default: 3.0
+          selector:
+            number:
+              min: 0.5
+              max: 15.0
+              step: 0.5
+              unit_of_measurement: "deg"
+              mode: slider
+        hysterese:
+          name: "↕️ Hysterese (Grad)"
+          description: >-
+            Mindest-Winkeländerung, ab der nachgefahren wird. Schützt vor
+            unnötigen Fahrten bei kleinen Sonnenschritten. Technisch bedingte
+            Untergrenze: 2°. Werte darunter haben KEINEN Effekt (intern wird
+            immer max(Hysterese, 2°) verwendet, um Messrauschen abzufangen).
+            Kleiner = feinere Nachführung, aber mehr Fahrten/Logs.
+            Größer = gröbere Treppe, schont die Aktuatoren. Empfehlung: 2–5°.
+          default: 5.0
+          selector:
+            number:
+              min: 2.0
+              max: 20.0
+              step: 0.5
+              unit_of_measurement: "deg"
+              mode: slider
+        wandwinkel:
+          name: "🏠 Wandwinkel (Grad)"
+          description: "Physikalischer Neigungswinkel in der flachsten Position (Cover 0%). Dezimaltrennzeichen: Punkt (z.B. 7.0 nicht 7,0)"
+          default: 7.0
+          selector:
+            number:
+              min: 0.0
+              max: 89.0
+              step: 0.5
+              unit_of_measurement: "deg"
+              mode: box
+        parkwinkel:
+          name: "🅿️ Parkwinkel (Grad)"
+          description: >
+            Nachmittags wird dieser Winkel als Untergrenze gehalten, statt auf Wandwinkel
+            einzufahren (bei aktivem "Adaptiver Parkwinkel" nur, wenn die Sonne am Abend
+            wirklich hinter die Panelebene wandert). Morgens wird Wandwinkel
+            beibehalten. Abends wartet das Panel hier bis PV-Leistung unter die
+            Einfahrschwelle fällt. 0 = sofort einfahren. Empfehlung: 25–35°.
+          default: 30.0
+          selector:
+            number:
+              min: 5.0
+              max: 60.0
+              step: 1.0
+              unit_of_measurement: "deg"
+              mode: box
+        pv_einfahren_schwelle:
+          name: "⚡ Einfahrschwelle PV (Watt)"
+          description: >
+            Abends fährt Panel erst auf Wandwinkel ein wenn PV-Leistung unter diesem Wert.
+            Panel steht dabei auf Parkwinkel und sammelt Diffusstrahlung.
+            Max. Wartezeit 60 Minuten. 0 = sofort einfahren.
+            Hinweis: Wird ignoriert, wenn "Weiches Abend-Absenken" aktiv ist.
+          default: 10
+          selector:
+            number:
+              min: 0
+              max: 100
+              step: 1
+              unit_of_measurement: "W"
+              mode: box
+        abend_absenken:
+          name: "🌇 Weiches Abend-Absenken"
+          description: >
+            Optionales, gleitendes Einfahren am Abend statt des harten Sprungs
+            Parkwinkel → Wandwinkel. Sobald das Panel auf Parkwinkel steht, folgt
+            der Winkel LINEAR der Restleistung nach unten: bei der Absenk-Startleistung
+            steht es auf Parkwinkel, bei 0 W auf Wandwinkel (voll eingefahren).
+            Das Absenken geht nur nach unten (Ratsche): Steigt die Leistung durch das
+            Einfahren wieder, fährt das Panel nicht wieder aus – auch nicht, wenn sie
+            wieder über die Startleistung steigt.
+            AUS = bisheriges Verhalten (Sprung bei Einfahrschwelle). Empfohlen nur für
+            Anlagen, bei denen die Abendsonne noch flach aufs Panel trifft (Süd/West).
+            Reine Ost-Anlagen lassen dies aus. Wird nicht genutzt, wenn "Adaptiver
+            Parkwinkel" erkennt, dass die Sonne am Abend vor dem Panel bleibt.
+          default: false
+          selector:
+            boolean:
+        absenk_start_watt:
+          name: "🌇 Absenk-Startleistung (Watt)"
+          description: >
+            Nur aktiv bei "Weiches Abend-Absenken". Ab dieser Restleistung beginnt das
+            lineare Einfahren vom Parkwinkel Richtung Wandwinkel.
+            Faustregel: etwa die Parkwinkel-Gradzahl in Watt (z.B. 35° → 35 W).
+            Größere Anlagen höher setzen (mehr Rest-Watt bei tiefer Sonne).
+          default: 35
+          selector:
+            number:
+              min: 5
+              max: 500
+              step: 5
+              unit_of_measurement: "W"
+              mode: box
+        park_adaptiv:
+          name: "🧭 Adaptiver Parkwinkel"
+          description: >
+            AN (Standard) = Der Parkwinkel (Untergrenze nachmittags + Parken am Abend)
+            gilt nur an Tagen, an denen die Sonne abends noch bei nutzbarer Höhe
+            seitlich/hinter die Panelebene wandert. Bleibt sie davor, folgt das Panel
+            dem Sonnenverlauf normal bis zum Wandwinkel. Die Entscheidung wird täglich
+            aus Datum und Standort (zone.home) berechnet – kann ganzjährig an bleiben.
+            AUS = Parkwinkel immer aktiv (Verhalten wie bis v1.6.22).
+          default: true
+          selector:
+            boolean:
+        hinterlauf_grenze:
+          name: "🧭 Hinterlauf-Grenze (Grad)"
+          description: >
+            Nur aktiv bei "Adaptiver Parkwinkel". Ab dieser Azimut-Differenz zwischen
+            Sonne (in der Referenz-Sonnenhöhe) und Panelausrichtung gilt die Sonne als
+            "hinter dem Panel". 90° = exakt seitlich. Höher = Parkwinkel wird seltener
+            genutzt, niedriger = häufiger.
+          default: 90
+          selector:
+            number:
+              min: 60
+              max: 120
+              step: 1
+              unit_of_measurement: "deg"
+              mode: box
+        hinterlauf_sonnenhoehe:
+          name: "🧭 Referenz-Sonnenhöhe (Grad)"
+          description: >
+            Nur aktiv bei "Adaptiver Parkwinkel". Bei dieser Sonnenhöhe wird geprüft, ob
+            die Sonne noch vor dem Panel steht. Darunter liefert die Sonne kaum noch
+            Leistung, die letzten Minuten vor Sonnenuntergang zählen daher nicht.
+            Höher = Parkwinkel wird seltener genutzt. Standard 5°.
+          default: 5
+          selector:
+            number:
+              min: 0
+              max: 15
+              step: 1
+              unit_of_measurement: "deg"
+              mode: box
+        maximalwinkel:
+          name: "🌞 Maximalwinkel (Grad)"
+          description: "Physikalischer Neigungswinkel in der steilsten Position (Cover 100%). ⚠️ Dezimaltrennzeichen: Punkt (z.B. 61.0 nicht 61,0)"
+          default: 61.0
+          selector:
+            number:
+              min: 1.0
+              max: 90.0
+              step: 1.0
+              unit_of_measurement: "deg"
+              mode: box
+        invertieren:
+          name: "🔄 Invertieren"
+          description: "NEIN: Cover 0% = Wand. JA: Cover 100% = Wand."
+          default: false
+          selector:
+            boolean: {}
+
+    section_bifazial:
+      name: "⚗️ 12. Effizienz & Bifazial"
+      icon: mdi:chart-bell-curve-cumulative
+      collapsed: true
+      input:
+        bifazial_modus:
+          name: "🔄 Bifazial Modus aktivieren"
+          description: >
+            Bifaziale Module haben eine aktive Vorder- UND Rückseite.
+            Nur aktivieren wenn wirklich bifaziale Module verbaut sind!
+          default: false
+          selector:
+            boolean: {}
+        bifazial_faktor:
+          name: "📊 Bifazial Faktor (%)"
+          description: >
+            Wie viel Prozent der Vorderseitenleistung die Rückseite erbringen kann.
+            Standard bifazial: 65–70% | Premium: 75–85% | Topcon/HJT: 80–90%.
+            Akcome Topcon: 80% (laut Datenblatt 80±5%).
+          default: 80
+          selector:
+            number:
+              min: 50
+              max: 100
+              step: 1
+              unit_of_measurement: "%"
+              mode: slider
+        albedo_wand:
+          name: "🧱 Albedo Wand (%)"
+          description: >
+            Reflexionsgrad der Hauswand hinter dem Panel (bei steilem Winkel).
+            Poroton/Ziegel rötlich: 25–30% | Heller Putz: 40–50% |
+            Weißer Anstrich: 60–70% | Dunkler Klinker: 15–20%.
+          default: 28
+          selector:
+            number:
+              min: 5
+              max: 80
+              step: 1
+              unit_of_measurement: "%"
+              mode: slider
+        albedo_boden:
+          name: "🌿 Albedo Boden (%)"
+          description: >
+            Reflexionsgrad des Bodens (bei flachem Winkel, Rückseite zeigt zum Boden).
+            Gras/Rasen: 20–25% | Erde/Lehm: 15–20% | Beton/Pflaster: 30–40% |
+            Kies hell: 25–35% | Frischer Schnee: 75–85%.
+          default: 22
+          selector:
+            number:
+              min: 5
+              max: 85
+              step: 1
+              unit_of_measurement: "%"
+              mode: slider
+        schmutzlimit:
+          name: "🧹 Verschmutzungs-Limit (%)"
+          description: >
+            Push-Warnung "Panel reinigen", wenn die Effizienz 45 Minuten durchgehend
+            unter diesem Wert liegt (nur im Tracking-Betrieb).
+            Hinweis: Bifaziale Panels können über 100% anzeigen – das ist korrekt.
+            Leicht verschmutzt: 85–95% | Stark verschmutzt: unter 85%.
+            Empfehlung: 85%. Achtung: Bewölkung kann Effizienz ebenfalls senken.
+          default: 85
+          selector:
+            number:
+              min: 5
+              max: 99
+              step: 1
+              unit_of_measurement: "%"
+              mode: slider
+
+# ============================================================
+# AUTOMATION MODUS
+# ============================================================
+mode: queued
+max: 3
+max_exceeded: silent
+
+# ============================================================
+# TRIGGER-VARIABLEN
+# ============================================================
+# v1.6.23: Template-Trigger sehen die "variables" weiter unten NICHT (die werden erst
+# nach dem Auslösen berechnet). Was ein Template-Trigger braucht, muss hier stehen.
+# Vorher liefen drei Trigger deshalb ins Leere ("... is undefined" im HA-Log).
+# Präfix tv_, damit nichts mit den normalen Variablen kollidiert.
+trigger_variables:
+  tv_ist_winkel_sensor:     !input ist_winkel_sensor
+  tv_wandwinkel:            !input wandwinkel
+  tv_maximalwinkel:         !input maximalwinkel
+  tv_drift_toleranz:        !input drift_toleranz
+  tv_heber:                 !input heber
+  tv_invertieren:           !input invertieren
+  tv_azimut:                !input azimut
+  tv_solar_radiation:       !input solar_radiation
+  tv_panel_temp_sensor:     !input panel_temp_sensor
+  tv_temperaturkoeffizient: !input temperaturkoeffizient
+  tv_wirkungsgrad:          !input wirkungsgrad
+  tv_panel_laenge:          !input panel_laenge
+  tv_panel_breite:          !input panel_breite
+  tv_panel_anzahl:          !input panel_anzahl
+  tv_bifazial_modus:        !input bifazial_modus
+  tv_bifazial_faktor:       !input bifazial_faktor
+  tv_albedo_wand:           !input albedo_wand
+  tv_albedo_boden:          !input albedo_boden
+  tv_schmutzlimit:          !input schmutzlimit
+  tv_pv_1:                  !input pv_platte_1
+  tv_pv_2:                  !input pv_platte_2
+  tv_pv_3:                  !input pv_platte_3
+  tv_pv_4:                  !input pv_platte_4
+  tv_wetterdienst:          !input wetterdienst
+  tv_windsensor:            !input windsensor
+  tv_windlimit:             !input windlimit
+  tv_regensensor:           !input regensensor
+  tv_aussentemperatur:      !input aussentemperatur
+  tv_automatik_schalter:    !input automatik_schalter
+
+# ============================================================
+# VARIABLEN
+# ============================================================
+variables:
+  system_name:            !input system_name
+  logbuch:                !input logbuch
+  nullung_uhrzeit:        !input nullung_uhrzeit
+  aussentemperatur:       !input aussentemperatur
+  wetterdienst:           !input wetterdienst
+  regensensor:            !input regensensor
+  windsensor:             !input windsensor
+  windlimit:              !input windlimit
+  lux_wetterstation:      !input lux_sensor_wetterstation
+  lux_schwelle:           !input lux_schwelle
+  pv_1:                   !input pv_platte_1
+  pv_2:                   !input pv_platte_2
+  pv_3:                   !input pv_platte_3
+  pv_4:                   !input pv_platte_4
+  panel_einzelleistung:   !input panel_einzelleistung
+  panel_anzahl:           !input panel_anzahl
+  panel_laenge:           !input panel_laenge
+  panel_breite:           !input panel_breite
+  wirkungsgrad:           !input wirkungsgrad
+  temperaturkoeffizient:  !input temperaturkoeffizient
+  panel_temp_sensor:      !input panel_temp_sensor
+  ueberhitzung_schwelle:  !input ueberhitzung_schwelle
+  solar_radiation:        !input solar_radiation
+  bifazial_modus:         !input bifazial_modus
+  bifazial_faktor:        !input bifazial_faktor
+  albedo_wand:            !input albedo_wand
+  albedo_boden:           !input albedo_boden
+  schmutzlimit:           !input schmutzlimit
+  azimut:                 !input azimut
+  wandwinkel:             !input wandwinkel
+  parkwinkel:             !input parkwinkel
+  pv_einfahren_schwelle:  !input pv_einfahren_schwelle
+  abend_absenken:         !input abend_absenken
+  absenk_start_watt:      !input absenk_start_watt
+  park_adaptiv:           !input park_adaptiv
+  hinterlauf_grenze:      !input hinterlauf_grenze
+  hinterlauf_sonnenhoehe: !input hinterlauf_sonnenhoehe
+  maximalwinkel:          !input maximalwinkel
+  invertieren:            !input invertieren
+  hysterese:              !input hysterese
+  drift_toleranz:         !input drift_toleranz
+  ist_winkel_sensor:      !input ist_winkel_sensor
+  fahrzeit_reset:         !input fahrzeit_reset
+  relais_einfahren:       !input relais_einfahren
+  relais_ausfahren:       !input relais_ausfahren
+  heber:                  !input heber
+  anker_10:               !input ankerpunkt_10
+  anker_20:               !input ankerpunkt_20
+  anker_30:               !input ankerpunkt_30
+  anker_40:               !input ankerpunkt_40
+  anker_50:               !input ankerpunkt_50
+  anker_60:               !input ankerpunkt_60
+  anker_einfrieren:       !input anker_einfrieren
+  automatik_schalter:     !input automatik_schalter
+  push_ziel:              !input push_ziel
+  push_wetterwarnung:     !input push_wetterwarnung
+  push_warnung:           !input push_warnung
+  push_stundlicher_status: !input push_stundlicher_status
+  regen_wartezeit:        !input regen_wartezeit
+  zielwinkel_entity:      !input zielwinkel_entity
+
+  # Berechnete Variablen
+  v_esp32_modus: "{{ zielwinkel_entity != '' }}"
+  v_relay_zeit: "{{ [fahrzeit_reset | int, 150] | min }}"
+  nennleistung: "{{ panel_einzelleistung | float(440) * panel_anzahl | float(1) }}"
+  v_cover_aktuell: "{{ state_attr(heber, 'current_position') | int(0) }}"
+  # v1.6.18: Im ESP32-Winkel-Modus mit Ist-Sensor wird "eingefahren" über den
+  # tatsächlichen Winkel geprüft (nahe Wandwinkel), nicht über die Cover-Position.
+  # Grund: Im ESP32-Modus aktualisiert sich current_position nicht → blieb auf altem
+  # Wert > 2 hängen → v_prio==5-Abendblock feuerte endlos (Parkwinkel ↔ Einfahren-Schleife).
+  v_bereits_eingefahren: >-
+    {% if zielwinkel_entity != '' and ist_winkel_sensor != '' and
+          states(ist_winkel_sensor) not in ['unknown','unavailable','none'] %}
+      {{ (states(ist_winkel_sensor) | float(99) - wandwinkel | float(7)) | abs <= (drift_toleranz | float(3)) }}
+    {% else %}
+      {{ state_attr(heber, 'current_position') | int(0) <= 2 }}
+    {% endif %}
+  v_sonne_oben: "{{ states('sun.sun') == 'above_horizon' }}"
+  v_sun_az: "{{ state_attr('sun.sun', 'azimuth') | float(0) | round(1) }}"
+  v_az_diff: "{{ (((state_attr('sun.sun', 'azimuth') | float(0)) - (azimut | float(180)) + 180) % 360 - 180) | round(1) }}"
+
+  # v1.6.23: Wandert die Sonne abends noch bei nutzbarer Höhe hinter die Panelebene?
+  # Azimut bei Referenz-Sonnenhöhe (Standard 5°) aus Deklination (Tag im Jahr) +
+  # Breitengrad (zone.home). True = Parkwinkel relevant (altes Verhalten).
+  # Feature AUS → immer True. Alles inline, keine Referenz auf andere v_-Variablen.
+  v_sonne_hinten: >-
+    {% if park_adaptiv | string | lower in ['true','on','yes','1'] %}
+      {% set lat_r = (state_attr('zone.home', 'latitude') | float(50)) * pi / 180 %}
+      {% set doy = now().strftime('%j') | int(1) %}
+      {% set dec = -23.44 * pi / 180 * cos(2 * pi * (doy + 10) / 365) %}
+      {% set h = (hinterlauf_sonnenhoehe | float(5)) * pi / 180 %}
+      {% set c = (sin(dec) - sin(h) * sin(lat_r)) / (cos(h) * cos(lat_r)) %}
+      {% set c = [[c, -1] | max, 1] | min %}
+      {% set az_set = 360 - acos(c) * 180 / pi %}
+      {% set d = ((az_set - (azimut | float(180)) + 180) % 360 - 180) | abs %}
+      {{ d >= (hinterlauf_grenze | float(90)) }}
+    {% else %}
+      {{ true }}
+    {% endif %}
+
+  v_target_angle: >-
+    {% set el = state_attr('sun.sun', 'elevation') | float(0) %}
+    {% set az = state_attr('sun.sun', 'azimuth') | float(0) %}
+    {% set panel_az = azimut | float(180) %}
+    {% set az_diff = ((az - panel_az + 180) % 360 - 180) | float %}
+    {% set wand = wandwinkel | string | replace(',', '.') | float(7) %}
+    {% set park = parkwinkel | string | replace(',', '.') | float(30) %}
+    {% set max_w = maximalwinkel | string | replace(',', '.') | float(61) %}
+    {% set min_w = [wand, max_w] | min %}
+    {% set max_w2 = [wand, max_w] | max %}
+    {# v1.6.21: Weiches Abend-Absenken wirkt HIER (Prio 7), nicht erst im
+       Abend-Block. Grund: Der Parkwinkel wird nachmittags von dieser Formel
+       gehalten, solange die Sonne noch über dem Horizont steht. Prio 5 greift
+       erst nach Sonnenuntergang – dann ist die PV-Leistung bereits 0 W und die
+       Interpolation ergäbe sofort den Wandwinkel (harter Sprung).
+       Jetzt sinkt die Parkwinkel-Untergrenze linear mit der Restleistung. #}
+    {% set ns = namespace(park_eff = park, ist = 999) %}
+    {% if abend_absenken | string | lower in ['true','on','yes','1'] %}
+      {% set start = absenk_start_watt | string | replace(',', '.') | float(35) %}
+      {% set p1 = states(pv_1) | float(0) %}
+      {% set p2 = states(pv_2) | float(0) if pv_2 != "" else 0 %}
+      {% set p3 = states(pv_3) | float(0) if pv_3 != "" else 0 %}
+      {% set p4 = states(pv_4) | float(0) if pv_4 != "" else 0 %}
+      {% set pv = p1 + p2 + p3 + p4 %}
+      {% if start > 0 and pv < start %}
+        {% set ratio = [[pv / start, 0] | max, 1] | min %}
+        {% set ns.park_eff = (wand + ratio * (park - wand)) | round(1) %}
+      {% endif %}
+      {# v1.6.23: Ratsche – Absenken geht nur abwärts. Steigt die PV-Leistung durch
+         das Einfahren wieder (flacheres Panel), würde die Rampe das Panel sonst wieder
+         ausfahren (Pendeln). Deckel = aktueller Ist-Winkel, und zwar IMMER, auch wenn
+         die Leistung wieder über die Startleistung steigt – sonst spränge die
+         Untergrenze zurück auf den vollen Parkwinkel. Steht das Panel einmal unter
+         Parkwinkel, hebt es nur noch der echte Tracking-Winkel an, nie der Parkwinkel.
+         Sensor eingetragen, aber offline: kein Deckel (kein Einfahren auf Verdacht). #}
+      {% if ist_winkel_sensor != '' %}
+        {% if states(ist_winkel_sensor) not in ['unknown','unavailable','none'] %}
+          {% set ns.ist = states(ist_winkel_sensor) | float(999) %}
+        {% endif %}
+      {% else %}
+        {% set pos = state_attr(heber, 'current_position') | int(0) %}
+        {% set eff_pos = (100 - pos) if invertieren else pos %}
+        {% set ns.ist = wand + (eff_pos / 100.0) * (max_w - wand) %}
+      {% endif %}
+      {% set ns.park_eff = [wand, [ns.park_eff, ns.ist] | min] | max | round(1) %}
+    {% endif %}
+    {# v1.6.23: Parkwinkel-Floor nur, wenn die Sonne am Abend wirklich hinter das
+       Panel wandert (v_sonne_hinten). Sonst normales Tracking bis Wandwinkel. #}
+    {% set hinten = park_adaptiv | string | lower not in ['true','on','yes','1'] or
+                    (v_sonne_hinten | string | lower in ['true','on','yes','1']) %}
+    {% set floor = ns.park_eff if (az_diff > 0 and hinten) else wand %}
+    {% if el <= 0 %}
+      {{ wand }}
+    {% else %}
+      {% set el_rad = el * pi / 180 %}
+      {% set az_rad = az_diff * pi / 180 %}
+      {% set cos_az = cos(az_rad) %}
+      {% if cos_az <= 0 %}
+        {{ floor }}
+      {% else %}
+        {% set raw = (atan(tan(el_rad) * cos_az) * 180 / pi) | round(1) %}
+        {{ [floor, [raw, max_w2] | min] | max }}
+      {% endif %}
+    {% endif %}
+
+  v_pv_gesamt: >-
+    {% set p1 = states(pv_1) | float(0) %}
+    {% set p2 = states(pv_2) | float(0) if pv_2 != "" else 0 %}
+    {% set p3 = states(pv_3) | float(0) if pv_3 != "" else 0 %}
+    {% set p4 = states(pv_4) | float(0) if pv_4 != "" else 0 %}
+    {{ (p1 + p2 + p3 + p4) | round(2) }}
+
+  v_panel_flaeche: >-
+    {% set l = panel_laenge | string | replace(',', '.') | float(1.722) %}
+    {% set b = panel_breite | string | replace(',', '.') | float(1.134) %}
+    {{ (l * b * panel_anzahl | float(1)) | round(3) }}
+
+  v_panel_temp: >-
+    {% if panel_temp_sensor != "" and states(panel_temp_sensor) not in ['unknown','unavailable','none'] %}
+      {{ states(panel_temp_sensor) | float(25) }}
+    {% elif solar_radiation != "" and states(solar_radiation) not in ['unknown','unavailable','none'] %}
+      {{ (25 + (states(solar_radiation) | float(0) / 800) * (45 - 20)) | round(1) }}
+    {% else %}
+      25
+    {% endif %}
+
+  v_temp_korrektur: >-
+    {% set tk = temperaturkoeffizient | string | replace(',', '.') | float(-0.30) %}
+    {{ (1 + (tk / 100) * (v_panel_temp | float(25) - 25)) | round(4) }}
+
+  v_ist_winkel_online: "{{ ist_winkel_sensor != '' and states(ist_winkel_sensor) not in ['unknown', 'unavailable', 'none'] }}"
+
+  v_aktuell_winkel: >-
+    {% if ist_winkel_sensor != "" and states(ist_winkel_sensor) not in ['unknown', 'unavailable', 'none'] %}
+      {{ states(ist_winkel_sensor) | float(0) | round(1) }}
+    {% else %}
+      {% set pos = state_attr(heber, 'current_position') | int(0) %}
+      {% set eff_pos = (100 - pos) if invertieren else pos %}
+      {% set wand = wandwinkel | string | replace(',', '.') | float(0) %}
+      {% set max_w = maximalwinkel | string | replace(',', '.') | float(60) %}
+      {{ (wand + (eff_pos / 100.0) * (max_w - wand)) | round(1) }}
+    {% endif %}
+
+  # Winkelabhängige Albedo – flaches Panel → Boden, steiles Panel → Wand
+  v_albedo_effektiv: >-
+    {% set beta = v_aktuell_winkel | float(7) %}
+    {% set max_w = maximalwinkel | float(61) %}
+    {% set wand_anteil = beta / max_w %}
+    {% set boden_anteil = 1 - wand_anteil %}
+    {{ (albedo_wand | float(28) * wand_anteil + albedo_boden | float(22) * boden_anteil) | round(1) }}
+
+  # Bifazial-Bonus mit winkelabhängiger Albedo
+  # FIX v1.6.8: Kommentar war an endif geklebt → Bifazial-Bonus war immer 1.0
+  v_bifazial_bonus: >-
+    {% if bifazial_modus | bool(false) %}
+      {{ 1 + (bifazial_faktor | float(80) / 100) * (v_albedo_effektiv | float(25) / 100) }}
+    {% else %}
+      1.0
+    {% endif %}
+
+  # FIX v1.6.8: POA = GHI × cos(Einfallswinkel) – kein sin-Division (Ecowitt misst Globalstrahlung)
+  v_poa: >-
+    {% if solar_radiation != "" and states(solar_radiation) not in ['unknown','unavailable','none'] %}
+      {% set ghi = states(solar_radiation) | float(0) %}
+      {% set el = state_attr('sun.sun', 'elevation') | float(0) %}
+      {% set beta = v_aktuell_winkel | float(7) %}
+      {% set az_diff = v_az_diff | float(0) %}
+      {% if el > 0 %}
+        {% set el_rad = el * pi / 180 %}
+        {% set beta_rad = beta * pi / 180 %}
+        {% set az_rad = az_diff * pi / 180 %}
+        {% set cos_theta = sin(el_rad) * cos(beta_rad) + cos(el_rad) * sin(beta_rad) * cos(az_rad) %}
+        {% set cos_theta = [0, cos_theta] | max %}
+        {{ [0, (ghi * cos_theta) | round(1)] | max }}
+      {% else %}
+        0
+      {% endif %}
+    {% else %}
+      0
+    {% endif %}
+
+  # Theoretische Leistung mit POA
+  # v1.6.14: /1000 entfernt – POA ist W/m² nicht kW/m²!
+  # Korrekt: P(W) = POA(W/m²) × Fläche(m²) × η(%) / 100
+  v_leistung_theoretisch: >-
+    {% if v_poa | float(0) > 0 %}
+      {% set wg = wirkungsgrad | string | replace(',', '.') | float(22) %}
+      {{ (v_poa | float(0)
+          * v_panel_flaeche | float(0)
+          * (wg / 100)
+          * v_temp_korrektur | float(1)
+          * v_bifazial_bonus | float(1)) | round(1) }}
+    {% else %}
+      0
+    {% endif %}
+
+  # Effizienz – v1.6.15: POA > 20 W/m² (war 50) damit auch abends Werte kommen
+  # Obergrenze 165% (war 150) – bifaziale Panels mit Tracking erreichen real 155%+
+  v_effizienz: >-
+    {% if v_poa | float(0) > 20 and v_leistung_theoretisch | float(0) > 5 %}
+      {% set eff = (v_pv_gesamt | float(0) / v_leistung_theoretisch | float(1) * 100) | round(1) %}
+      {% if eff >= 5 and eff <= 165 %}
+        {{ eff }}
+      {% else %}
+        -1
+      {% endif %}
+    {% else %}
+      -1
+    {% endif %}
+
+  v_verschmutzung: >-
+    {{ v_effizienz | float(-1) > 0 and
+       v_effizienz | float(-1) < schmutzlimit | float(82) }}
+
+  v_ueberhitzung: >-
+    {{ panel_temp_sensor != '' and
+       states(panel_temp_sensor) not in ['unknown','unavailable','none'] and
+       states(panel_temp_sensor) | float(0) >= ueberhitzung_schwelle | float(75) }}
+
+  v_winkel_delta: "{{ (v_target_angle | float(0) - v_aktuell_winkel | float(0)) | abs | round(1) }}"
+  v_bewegung_noetig: "{{ v_winkel_delta | float(0) > [hysterese | float(5), 2.0] | max }}"
+
+  v_cover_pos: >-
+    {% set target = v_target_angle | float(0) %}
+    {% set wand   = wandwinkel | float(0) %}
+    {% set max_w  = maximalwinkel | float(60) %}
+    {% set inv    = invertieren %}
+    {% set ns = namespace(pts=[]) %}
+    {% set ns.pts = ns.pts + [{'a': wand, 'p': 0.0}] %}
+    {% if anker_10 != "" and states(anker_10) not in ['unknown', 'unavailable'] %}
+      {% set ns.pts = ns.pts + [{'a': 10.0, 'p': states(anker_10) | float(0)}] %}
+    {% endif %}
+    {% if anker_20 != "" and states(anker_20) not in ['unknown', 'unavailable'] %}
+      {% set ns.pts = ns.pts + [{'a': 20.0, 'p': states(anker_20) | float(0)}] %}
+    {% endif %}
+    {% if anker_30 != "" and states(anker_30) not in ['unknown', 'unavailable'] %}
+      {% set ns.pts = ns.pts + [{'a': 30.0, 'p': states(anker_30) | float(0)}] %}
+    {% endif %}
+    {% if anker_40 != "" and states(anker_40) not in ['unknown', 'unavailable'] %}
+      {% set ns.pts = ns.pts + [{'a': 40.0, 'p': states(anker_40) | float(0)}] %}
+    {% endif %}
+    {% if anker_50 != "" and states(anker_50) not in ['unknown', 'unavailable'] %}
+      {% set ns.pts = ns.pts + [{'a': 50.0, 'p': states(anker_50) | float(0)}] %}
+    {% endif %}
+    {% if anker_60 != "" and states(anker_60) not in ['unknown', 'unavailable'] %}
+      {% set ns.pts = ns.pts + [{'a': 60.0, 'p': states(anker_60) | float(0)}] %}
+    {% endif %}
+    {% set ns.pts = ns.pts + [{'a': max_w, 'p': 100.0}] %}
+    {% set seg = namespace(la=wand, lp=0.0, ua=max_w, up=100.0) %}
+    {% for p in ns.pts %}
+      {% if p.a <= target and p.a >= seg.la %}
+        {% set seg.la = p.a %}
+        {% set seg.lp = p.p %}
+      {% endif %}
+    {% endfor %}
+    {% for p in ns.pts %}
+      {% if p.a >= target and p.a <= seg.ua %}
+        {% set seg.ua = p.a %}
+        {% set seg.up = p.p %}
+      {% endif %}
+    {% endfor %}
+    {% if seg.ua <= seg.la %}
+      {% set pos = seg.lp %}
+    {% else %}
+      {% set frac = (target - seg.la) / (seg.ua - seg.la) %}
+      {% set pos = seg.lp + frac * (seg.up - seg.lp) %}
+    {% endif %}
+    {% set pos = [0, [pos | round(0) | int, 100] | min] | max %}
+    {{ (100 - pos) if inv else pos }}
+
+  v_anker_aktiv: >-
+    {{ anker_10 != "" or anker_20 != "" or anker_30 != ""
+       or anker_40 != "" or anker_50 != "" or anker_60 != "" }}
+
+  v_cover_ist_pct: "{{ state_attr(heber, 'current_position') | int(0) }}"
+
+  v_endlage_fehler: >-
+    {% if ist_winkel_sensor == '' or states(ist_winkel_sensor) in ['unknown','unavailable','none'] %}
+      false
+    {% else %}
+      {% set ist = states(ist_winkel_sensor) | float(0) %}
+      {% set tol = [drift_toleranz | float(3), 8.0] | max %}
+      {% set pos = state_attr(heber, 'current_position') | int(0) %}
+      {% if pos <= 2 %}
+        {{ (ist - wandwinkel | float(7)) | abs > tol }}
+      {% else %}
+        false
+      {% endif %}
+    {% endif %}
+
+  v_notfall: "{{ states(wetterdienst) in ['lightning', 'lightning-rainy', 'hail', 'exceptional'] }}"
+
+  v_wind_stark: >-
+    {% if windsensor != "" and states(windsensor) not in ['unknown', 'unavailable'] %}
+      {{ states(windsensor) | float(0) > windlimit | float(50) }}
+    {% else %}
+      {{ states(wetterdienst) in ['windy', 'windy-variant'] }}
+    {% endif %}
+
+  v_regen: >-
+    {% if regensensor != "" and states(regensensor) not in ['unknown', 'unavailable'] %}
+      {{ is_state(regensensor, 'on') or
+         states(regensensor) | lower in ['nass', 'wet', 'rain', 'raining'] }}
+    {% else %}
+      {{ states(wetterdienst) in ['rainy', 'pouring', 'snowy-rainy', 'lightning-rainy', 'hail'] }}
+    {% endif %}
+
+  v_frost:     "{{ states(aussentemperatur) | float(99) < 0.5 }}"
+  v_automatik: "{{ states(automatik_schalter) == 'on' }}"
+
+  v_lux_ok: >-
+    {% if lux_wetterstation != "" and states(lux_wetterstation) not in ['unknown', 'unavailable'] %}
+      {{ states(lux_wetterstation) | float(0) >= lux_schwelle | float(0) }}
+    {% else %}
+      {{ true }}
+    {% endif %}
+
+  v_abend: "{{ not v_sonne_oben and (now().hour >= 12 or now().hour < 7) }}"
+
+  # v1.6.20: Phasen-Sperre gegen Abend-Yo-Yo.
+  # True, sobald der Zielwinkel bereits auf Wandwinkel steht = "Einfahren läuft".
+  # Verhindert, dass ein neuer Trigger den Abend-Block neu startet und das Panel
+  # mitten in der Abwärtsfahrt wieder auf Parkwinkel hochschickt (Endlosschleife + Push-Spam).
+  # Alles inline aufgelöst – keine Referenz auf andere v_-Variablen (Parallel-Regel).
+  v_einfahr_phase: >-
+    {% if zielwinkel_entity != '' and
+          states(zielwinkel_entity) not in ['unknown','unavailable','none'] %}
+      {{ (states(zielwinkel_entity) | float(99) - wandwinkel | float(7)) | abs <= 1.0 }}
+    {% else %}
+      {{ state_attr(heber, 'current_position') | int(99) <= 2 }}
+    {% endif %}
+
+  # v1.6.19: Weiches Abend-Absenken – linearer Zielwinkel aus Restleistung.
+  # Bei absenk_start_watt → Parkwinkel, bei 0 W → Wandwinkel, dazwischen linear.
+  # Nur relevant wenn abend_absenken aktiv; sonst wird der Wert nicht verwendet.
+  v_absenk_zielwinkel: >-
+    {% set wand = wandwinkel | float(7) %}
+    {% set park = parkwinkel | float(30) %}
+    {% set start = absenk_start_watt | float(35) %}
+    {% set p1 = states(pv_1) | float(0) %}
+    {% set p2 = states(pv_2) | float(0) if pv_2 != "" else 0 %}
+    {% set p3 = states(pv_3) | float(0) if pv_3 != "" else 0 %}
+    {% set p4 = states(pv_4) | float(0) if pv_4 != "" else 0 %}
+    {% set pv = p1 + p2 + p3 + p4 %}
+    {% if start <= 0 %}
+      {{ wand }}
+    {% else %}
+      {% set ratio = [[pv / start, 0] | max, 1] | min %}
+      {{ (wand + ratio * (park - wand)) | round(1) }}
+    {% endif %}
+
+  v_prio: >-
+    {% if   v_notfall | bool(false)            %}0
+    {% elif v_wind_stark | bool(false)         %}1
+    {% elif v_regen | bool(false)              %}2
+    {% elif v_frost | bool(false)              %}3
+    {% elif states(automatik_schalter) != 'on' %}4
+    {% elif v_abend | bool(false)              %}5
+    {% else                                    %}7{% endif %}
+
+  v_prio_symbol: >-
+    {% if   v_prio | int == 0 %}🌩️
+    {% elif v_prio | int == 1 %}💨
+    {% elif v_prio | int == 2 %}🌧️
+    {% elif v_prio | int == 3 %}❄️
+    {% elif v_prio | int == 4 %}⏸️
+    {% elif v_prio | int == 5 %}🌙
+    {% else                   %}☀️{% endif %}
+
+  v_grund: >-
+    {% if   v_notfall    %}Notfall - {{ states(wetterdienst) }}
+    {% elif v_wind_stark %}Starker Wind
+    {% elif v_regen      %}Regen
+    {% else              %}Unbekannt{% endif %}
+
+# ============================================================
+# TRIGGER
+# ============================================================
+trigger:
+
+  - platform: time
+    at: !input nullung_uhrzeit
+    id: morgen_nullung
+
+  - platform: state
+    entity_id: sun.sun
+    attribute: elevation
+    id: tracking
+
+  - platform: state
+    entity_id: !input wetterdienst
+    id: wetter_check
+    for:
+      minutes: 2
+
+  - platform: numeric_state
+    entity_id: !input windsensor
+    above: !input windlimit
+    id: tracking
+
+  - platform: numeric_state
+    entity_id: !input windsensor
+    below: !input windlimit
+    id: resume_tracking
+
+  - platform: state
+    entity_id: !input regensensor
+    to: "on"
+    id: tracking
+
+  - platform: state
+    entity_id: !input regensensor
+    to:
+      - "off"
+      - "trocken"
+      - "dry"
+      - "no rain"
+    id: resume_tracking
+
+  - platform: numeric_state
+    entity_id: !input aussentemperatur
+    above: 0.5
+    id: frost_ok
+
+  - platform: state
+    entity_id: !input nullung_ausstehend
+    to: "on"
+    id: frost_ok
+
+  - platform: state
+    entity_id: !input automatik_schalter
+    to: "on"
+    id: tracking
+
+  - platform: time_pattern
+    minutes: "/1"
+    id: kalibrierung_check
+
+  - platform: time_pattern
+    minutes: "/1"
+    id: relais_watchdog
+
+  - platform: time_pattern
+    hours: "/1"
+    id: stundlicher_status
+
+  - platform: time_pattern
+    minutes: "/15"
+    id: effizienz_check
+
+  # v1.6.16: Verschmutzungs-Meldung erst nach 45 Min durchgehend unter Limit.
+  # Verhindert Fehlmeldungen abends bei flacher Sonne (kurzzeitig niedrige Effizienz).
+  # v1.6.23: Der Trigger rechnet die Effizienz selbst aus (gleiche Formeln wie
+  # v_aktuell_winkel, v_panel_temp, v_temp_korrektur, v_albedo_effektiv,
+  # v_bifazial_bonus, v_poa, v_leistung_theoretisch, v_effizienz, v_verschmutzung).
+  # WICHTIG: Wird dort eine Formel geändert, muss sie hier mitgeändert werden.
+  - platform: template
+    value_template: >-
+      {% set ns = namespace(beta=0, ptemp=25, poa=0, bonus=1.0, theo=0, eff=-1) %}
+      {% if tv_ist_winkel_sensor != "" and states(tv_ist_winkel_sensor) not in ['unknown', 'unavailable', 'none'] %}
+        {% set ns.beta = states(tv_ist_winkel_sensor) | float(0) | round(1) %}
+      {% else %}
+        {% set pos = state_attr(tv_heber, 'current_position') | int(0) %}
+        {% set eff_pos = (100 - pos) if tv_invertieren else pos %}
+        {% set wand = tv_wandwinkel | string | replace(',', '.') | float(0) %}
+        {% set max_w = tv_maximalwinkel | string | replace(',', '.') | float(60) %}
+        {% set ns.beta = (wand + (eff_pos / 100.0) * (max_w - wand)) | round(1) %}
+      {% endif %}
+      {% if tv_panel_temp_sensor != "" and states(tv_panel_temp_sensor) not in ['unknown','unavailable','none'] %}
+        {% set ns.ptemp = states(tv_panel_temp_sensor) | float(25) %}
+      {% elif tv_solar_radiation != "" and states(tv_solar_radiation) not in ['unknown','unavailable','none'] %}
+        {% set ns.ptemp = (25 + (states(tv_solar_radiation) | float(0) / 800) * (45 - 20)) | round(1) %}
+      {% endif %}
+      {% set tk = tv_temperaturkoeffizient | string | replace(',', '.') | float(-0.30) %}
+      {% set tkorr = (1 + (tk / 100) * (ns.ptemp - 25)) | round(4) %}
+      {% set wand_anteil = ns.beta / (tv_maximalwinkel | float(61)) %}
+      {% set albedo = (tv_albedo_wand | float(28) * wand_anteil + tv_albedo_boden | float(22) * (1 - wand_anteil)) | round(1) %}
+      {% if tv_bifazial_modus | bool(false) %}
+        {% set ns.bonus = 1 + (tv_bifazial_faktor | float(80) / 100) * (albedo / 100) %}
+      {% endif %}
+      {% if tv_solar_radiation != "" and states(tv_solar_radiation) not in ['unknown','unavailable','none'] %}
+        {% set ghi = states(tv_solar_radiation) | float(0) %}
+        {% set el = state_attr('sun.sun', 'elevation') | float(0) %}
+        {% set az_diff = (((state_attr('sun.sun', 'azimuth') | float(0)) - (tv_azimut | float(180)) + 180) % 360 - 180) | round(1) %}
+        {% if el > 0 %}
+          {% set el_rad = el * pi / 180 %}
+          {% set beta_rad = ns.beta * pi / 180 %}
+          {% set az_rad = az_diff * pi / 180 %}
+          {% set cos_theta = sin(el_rad) * cos(beta_rad) + cos(el_rad) * sin(beta_rad) * cos(az_rad) %}
+          {% set cos_theta = [0, cos_theta] | max %}
+          {% set ns.poa = [0, (ghi * cos_theta) | round(1)] | max %}
+        {% endif %}
+      {% endif %}
+      {% if ns.poa > 0 %}
+        {% set wg = tv_wirkungsgrad | string | replace(',', '.') | float(22) %}
+        {% set l = tv_panel_laenge | string | replace(',', '.') | float(1.722) %}
+        {% set b = tv_panel_breite | string | replace(',', '.') | float(1.134) %}
+        {% set flaeche = (l * b * tv_panel_anzahl | float(1)) | round(3) %}
+        {% set ns.theo = (ns.poa * flaeche * (wg / 100) * tkorr * ns.bonus) | round(1) %}
+      {% endif %}
+      {% set p1 = states(tv_pv_1) | float(0) %}
+      {% set p2 = states(tv_pv_2) | float(0) if tv_pv_2 != "" else 0 %}
+      {% set p3 = states(tv_pv_3) | float(0) if tv_pv_3 != "" else 0 %}
+      {% set p4 = states(tv_pv_4) | float(0) if tv_pv_4 != "" else 0 %}
+      {% set pv = (p1 + p2 + p3 + p4) | round(2) %}
+      {% if ns.poa > 20 and ns.theo > 5 %}
+        {% set e = (pv / ns.theo * 100) | round(1) %}
+        {% if e >= 5 and e <= 165 %}
+          {% set ns.eff = e %}
+        {% endif %}
+      {% endif %}
+      {{ ns.eff > 0 and ns.eff < tv_schmutzlimit | float(82) }}
+    for:
+      minutes: 45
+    id: verschmutzung_check
+
+  - platform: homeassistant
+    event: start
+    id: ha_neustart
+
+  - platform: numeric_state
+    entity_id: !input heber
+    attribute: current_position
+    below: 1
+    id: cover_nullcheck
+
+  - platform: template
+    value_template: >-
+      {{ tv_ist_winkel_sensor != '' and
+         states(tv_ist_winkel_sensor) not in ['unknown','unavailable','none'] and
+         (states(tv_ist_winkel_sensor) | float(0) - tv_wandwinkel | string | replace(',', '.') | float(7)) | abs
+           <= (tv_drift_toleranz | float(3)) }}
+    for:
+      minutes: 1
+    id: sensor_wandcheck
+
+  # v1.6.23: "Nichts stört mehr" (= Prio 7) seit 1 Minute, live berechnet.
+  # Läuft bewusst als normaler Tracking-Trigger (id tracking) und nicht mehr als
+  # resume_tracking: so wird still nachgeführt und eine vorgemerkte Nullung geprüft,
+  # ohne zusätzlichen "Wetter OK"-Push (den gäbe es sonst jeden Morgen und nach
+  # Regen/Wind doppelt, weil dort schon die Sensor-Trigger melden).
+  - platform: template
+    value_template: >-
+      {{ not (
+           states(tv_wetterdienst) in ['lightning', 'lightning-rainy', 'hail', 'exceptional']
+           or (states(tv_windsensor) | float(0) > tv_windlimit | float(50)
+               if tv_windsensor != '' and states(tv_windsensor) not in ['unknown', 'unavailable']
+               else states(tv_wetterdienst) in ['windy', 'windy-variant'])
+           or (is_state(tv_regensensor, 'on') or states(tv_regensensor) | lower in ['nass', 'wet', 'rain', 'raining']
+               if tv_regensensor != '' and states(tv_regensensor) not in ['unknown', 'unavailable']
+               else states(tv_wetterdienst) in ['rainy', 'pouring', 'snowy-rainy', 'lightning-rainy', 'hail'])
+           or states(tv_aussentemperatur) | float(99) < 0.5
+           or states(tv_automatik_schalter) != 'on'
+           or (states('sun.sun') != 'above_horizon' and (now().hour >= 12 or now().hour < 7))
+         ) }}
+    for:
+      minutes: 1
+    id: tracking
+
+# ============================================================
+# AKTIONEN
+# ============================================================
+action:
+  - choose:
+
+    - conditions:
+        - condition: trigger
+          id: ha_neustart
+      sequence:
+        - service: switch.turn_off
+          target:
+            entity_id: "{{ relais_einfahren }}"
+        - service: switch.turn_off
+          target:
+            entity_id: "{{ relais_ausfahren }}"
+        - variables:
+            v_log: "HA-Neustart: Beide Relais sicherheitshalber abgeschaltet"
+        - service: logbook.log
+          data:
+            name: "{{ system_name }}"
+            message: "{{ v_log }}"
+        - service: input_text.set_value
+          target:
+            entity_id: "{{ logbuch }}"
+          data:
+            value: "{{ v_log }}"
+        - if:
+            - condition: template
+              value_template: "{{ push_warnung and push_ziel != '' }}"
+          then:
+            - service: "{{ push_ziel }}"
+              data:
+                message: "{{ system_name }}: HA-Neustart – Relais abgeschaltet"
+                title: "Solar Tracker – Neustart"
+
+    - conditions:
+        - condition: trigger
+          id: relais_watchdog
+      sequence:
+        - variables:
+            v_ein_sek: >-
+              {{ (now() - states[relais_einfahren].last_changed).total_seconds() | int(0)
+                 if is_state(relais_einfahren, 'on') else 0 }}
+            v_aus_sek: >-
+              {{ (now() - states[relais_ausfahren].last_changed).total_seconds() | int(0)
+                 if is_state(relais_ausfahren, 'on') else 0 }}
+        - if:
+            - condition: template
+              value_template: "{{ v_ein_sek > 120 }}"
+          then:
+            - service: switch.turn_off
+              target:
+                entity_id: "{{ relais_einfahren }}"
+            - variables:
+                v_log: "WATCHDOG: Relais Einfahren nach {{ v_ein_sek }}s Zwangsabschaltung!"
+            - service: logbook.log
+              data:
+                name: "{{ system_name }}"
+                message: "{{ v_log }}"
+            - service: input_text.set_value
+              target:
+                entity_id: "{{ logbuch }}"
+              data:
+                value: "{{ v_log }}"
+            - if:
+                - condition: template
+                  value_template: "{{ push_warnung and push_ziel != '' }}"
+              then:
+                - service: "{{ push_ziel }}"
+                  data:
+                    message: "{{ system_name }}: {{ v_log }}"
+                    title: "Solar Tracker – WATCHDOG ⚠️"
+        - if:
+            - condition: template
+              value_template: "{{ v_aus_sek > 120 }}"
+          then:
+            - service: switch.turn_off
+              target:
+                entity_id: "{{ relais_ausfahren }}"
+            - variables:
+                v_log: "WATCHDOG: Relais Ausfahren nach {{ v_aus_sek }}s Zwangsabschaltung!"
+            - service: logbook.log
+              data:
+                name: "{{ system_name }}"
+                message: "{{ v_log }}"
+            - service: input_text.set_value
+              target:
+                entity_id: "{{ logbuch }}"
+              data:
+                value: "{{ v_log }}"
+            - if:
+                - condition: template
+                  value_template: "{{ push_warnung and push_ziel != '' }}"
+              then:
+                - service: "{{ push_ziel }}"
+                  data:
+                    message: "{{ system_name }}: {{ v_log }}"
+                    title: "Solar Tracker – WATCHDOG ⚠️"
+
+    - conditions:
+        - condition: trigger
+          id: effizienz_check
+        - condition: template
+          value_template: "{{ v_prio | int == 7 and v_leistung_theoretisch | float(0) > 10 }}"
+      sequence:
+        - if:
+            - condition: template
+              value_template: "{{ v_ueberhitzung }}"
+          then:
+            - variables:
+                v_log: >-
+                  🔥 Überhitzung: Panel {{ states(panel_temp_sensor) | float(0) | round(1) }}°C
+                  ≥ Schwelle {{ ueberhitzung_schwelle }}°C –
+                  Leistungsverlust {{ ((1 - v_temp_korrektur | float(1)) * 100) | round(1) }}%
+            - service: logbook.log
+              data:
+                name: "{{ system_name }}"
+                message: "{{ v_log }}"
+            - service: input_text.set_value
+              target:
+                entity_id: "{{ logbuch }}"
+              data:
+                value: "{{ v_log }}"
+            - if:
+                - condition: template
+                  value_template: "{{ push_warnung and push_ziel != '' }}"
+              then:
+                - service: "{{ push_ziel }}"
+                  data:
+                    message: "{{ system_name }}: {{ v_log }}"
+                    title: "Solar Tracker – 🔥 Überhitzung"
+
+    # v1.6.16: Verschmutzung jetzt eigener Trigger-Block (verschmutzung_check).
+    # Feuert erst, wenn v_verschmutzung 45 Min durchgehend wahr war (for: in Trigger).
+    # Kurzzeitige Einbrüche (z.B. flache Abendsonne) lösen keine Meldung mehr aus.
+    - conditions:
+        - condition: trigger
+          id: verschmutzung_check
+        - condition: template
+          value_template: "{{ v_prio | int == 7 and v_leistung_theoretisch | float(0) > 5 }}"
+      sequence:
+        - variables:
+            v_log: >-
+              🧹 Verschmutzung: Effizienz {{ v_effizienz | round(1) }}%
+              seit 45 Min unter Limit {{ schmutzlimit }}% –
+              Ist {{ v_pv_gesamt | round(0) }}W /
+              Theor. {{ v_leistung_theoretisch | round(0) }}W –
+              Panel reinigen empfohlen!
+        - service: logbook.log
+          data:
+            name: "{{ system_name }}"
+            message: "{{ v_log }}"
+        - service: input_text.set_value
+          target:
+            entity_id: "{{ logbuch }}"
+          data:
+            value: "{{ v_log }}"
+        - if:
+            - condition: template
+              value_template: "{{ push_warnung and push_ziel != '' }}"
+          then:
+            - service: "{{ push_ziel }}"
+              data:
+                message: "{{ system_name }}: {{ v_log }}"
+                title: "Solar Tracker – 🧹 Panel reinigen"
+
+    - conditions:
+        - condition: trigger
+          id: sensor_wandcheck
+        # v1.6.23: Im ESP32 Grad-Modus aus – dort aktualisiert sich die Cover-Position
+        # nie, der Check würde jeden Abend fälschlich "Drift" melden.
+        - condition: template
+          value_template: "{{ not v_esp32_modus }}"
+        # Nur korrigieren, wenn das Panel auch an der Wand stehen SOLL (kein Tracking
+        # oder Zielwinkel = Wandwinkel). Sonst würde ein flacher Tracking-Winkel nahe
+        # der Wand morgens/abends als Drift gewertet und das Panel eingefahren.
+        - condition: template
+          value_template: >-
+            {{ v_prio | int != 7 or
+               (v_target_angle | float(0) - wandwinkel | string | replace(',', '.') | float(7)) <= 1.0 }}
+      sequence:
+        - variables:
+            v_sw_cover: "{{ state_attr(heber, 'current_position') | int(0) }}"
+            v_sw_sensor: "{{ states(ist_winkel_sensor) | float(0) | round(1) }}"
+        - if:
+            - condition: template
+              value_template: "{{ v_sw_cover > 2 }}"
+          then:
+            - variables:
+                v_log: >-
+                  Sensor-Wandcheck: Sensor zeigt {{ v_sw_sensor }}° (≈ Wandwinkel)
+                  aber Cover steht auf {{ v_sw_cover }}% – korrigiere auf 0%
+            - service: logbook.log
+              data:
+                name: "{{ system_name }}"
+                message: "{{ v_log }}"
+            - service: input_text.set_value
+              target:
+                entity_id: "{{ logbuch }}"
+              data:
+                value: "{{ v_log }}"
+            - service: cover.close_cover
+              target:
+                entity_id: "{{ heber }}"
+            - delay:
+                seconds: 3
+            - service: cover.set_cover_position
+              target:
+                entity_id: "{{ heber }}"
+              data:
+                position: 0
+            - if:
+                - condition: template
+                  value_template: "{{ push_warnung and push_ziel != '' }}"
+              then:
+                - service: "{{ push_ziel }}"
+                  data:
+                    message: "{{ system_name }}: {{ v_log }}"
+                    title: "Solar Tracker – Cover-Drift korrigiert"
+
+    - conditions:
+        - condition: trigger
+          id: cover_nullcheck
+      sequence:
+        - delay:
+            seconds: 3
+        - variables:
+            v_nc_sensor_ok: >-
+              {{ ist_winkel_sensor != '' and
+                 states(ist_winkel_sensor) not in ['unknown','unavailable','none'] }}
+            v_nc_ist: "{{ states(ist_winkel_sensor) | float(-1) if ist_winkel_sensor != '' else -1 }}"
+            v_nc_soll: "{{ wandwinkel | float(7) }}"
+            v_nc_tol: "{{ [drift_toleranz | float(3), 5.0] | max }}"
+        - if:
+            - condition: template
+              value_template: "{{ v_nc_sensor_ok }}"
+          then:
+            - if:
+                - condition: template
+                  value_template: "{{ (v_nc_ist - v_nc_soll) | abs > v_nc_tol }}"
+              then:
+                - variables:
+                    v_log: >-
+                      Cover 0% Nullcheck: Sensor {{ v_nc_ist | round(1) }}° statt {{ v_nc_soll }}°
+                      (Tol ±{{ v_nc_tol }}°) – Re-Nullung läuft
+                - service: logbook.log
+                  data:
+                    name: "{{ system_name }}"
+                    message: "{{ v_log }}"
+                - service: input_text.set_value
+                  target:
+                    entity_id: "{{ logbuch }}"
+                  data:
+                    value: "{{ v_log }}"
+                - service: switch.turn_on
+                  target:
+                    entity_id: "{{ relais_einfahren }}"
+                - delay:
+                    seconds: "{{ v_relay_zeit }}"
+                - service: switch.turn_off
+                  target:
+                    entity_id: "{{ relais_einfahren }}"
+                - delay:
+                    seconds: 3
+                - service: cover.close_cover
+                  target:
+                    entity_id: "{{ heber }}"
+                - delay:
+                    seconds: 2
+                - variables:
+                    v_nc_ist2: "{{ states(ist_winkel_sensor) | float(-1) }}"
+                - if:
+                    - condition: template
+                      value_template: "{{ (v_nc_ist2 - v_nc_soll) | abs > v_nc_tol }}"
+                  then:
+                    - variables:
+                        v_log: >-
+                          WARNUNG Cover 0% Nullcheck: Re-Nullung ohne Erfolg!
+                          Sensor {{ v_nc_ist2 | round(1) }}° statt {{ v_nc_soll }}° – bitte prüfen
+                    - service: logbook.log
+                      data:
+                        name: "{{ system_name }}"
+                        message: "{{ v_log }}"
+                    - service: input_text.set_value
+                      target:
+                        entity_id: "{{ logbuch }}"
+                      data:
+                        value: "{{ v_log }}"
+                    - if:
+                        - condition: template
+                          value_template: "{{ push_warnung and push_ziel != '' }}"
+                      then:
+                        - service: "{{ push_ziel }}"
+                          data:
+                            message: "{{ system_name }}: {{ v_log }}"
+                            title: "Solar Tracker – Nullcheck Warnung"
+                  else:
+                    - variables:
+                        v_log: "Cover 0% Nullcheck OK nach Re-Nullung: {{ v_nc_ist2 | round(1) }}°"
+                    - service: logbook.log
+                      data:
+                        name: "{{ system_name }}"
+                        message: "{{ v_log }}"
+                    - service: input_text.set_value
+                      target:
+                        entity_id: "{{ logbuch }}"
+                      data:
+                        value: "{{ v_log }}"
+
+    # ═══════════════════════════════════════════════════════
+    # ANKER-KALIBRIERUNG (v1.6.22 – komplett überarbeitet)
+    # Lernt pro Zielgrad die zugehörige Cover-Position in %.
+    # Diese Werte sind der Notlauf-Stützpunkt, falls der
+    # Winkelsensor ausfällt.
+    #
+    # Wichtigste Änderungen gegenüber v1.6.21:
+    #  - ALLE Runden fahren auf die GRADZAHL (vorher fuhren
+    #    Runde 2+3 auf den bereits gelernten Prozentwert –
+    #    ein Zirkelschluss, der nur sich selbst bestätigte und
+    #    die Nichtlinearität wieder wegmittelte)
+    #  - Prüft alle sechs Anker (vorher nur 10/20/30)
+    #  - Fortsetzbar: lernt nur noch offene Anker, bereits
+    #    gelernte werden übersprungen. Nach einem Abbruch
+    #    macht der nächste Lauf dort weiter. Die Ankerwerte
+    #    selbst sind der Fortschrittsspeicher – kein Helper.
+    #  - Sicherheitsabbruch: vor jeder Runde wird v_prio
+    #    geprüft. Bei Wind, Regen, Frost, Notaus, Automatik
+    #    aus oder Abend bricht die Fahrt sofort ab, statt die
+    #    Automation ~90 Minuten zu blockieren.
+    #  - Anfahrt immer von unten (Spielausgleich)
+    # ═══════════════════════════════════════════════════════
+    - conditions:
+        - condition: trigger
+          id: kalibrierung_check
+        # Nur bei völlig störungsfreiem Tracking-Betrieb starten
+        - condition: template
+          value_template: "{{ v_prio | int == 7 }}"
+        # Winkelsensor muss verfügbar sein – ohne ihn kein Lernen
+        - condition: template
+          value_template: >-
+            {{ ist_winkel_sensor != '' and
+               states(ist_winkel_sensor) not in ['unknown','unavailable','none'] }}
+        # Endlagen plausibel? Sonst erst ESP-Kalibrierung fahren
+        - condition: template
+          value_template: >-
+            {% set w = states(ist_winkel_sensor) | float(-99) %}
+            {% set wand = wandwinkel | string | replace(',', '.') | float(7) %}
+            {% set maxw = maximalwinkel | string | replace(',', '.') | float(61) %}
+            {{ w >= (wand - 5) and w <= (maxw + 5) }}
+        # Mindestens ein konfigurierter Anker ist noch offen (= 0)
+        - condition: template
+          value_template: >-
+            {% set ns = namespace(hat=false, offen=false) %}
+            {% for e in [anker_10, anker_20, anker_30, anker_40, anker_50, anker_60] %}
+              {% if e != '' and e != 'none' and states(e) not in ['unknown','unavailable'] %}
+                {% set ns.hat = true %}
+                {% if states(e) | float(0) <= 0 %}
+                  {% set ns.offen = true %}
+                {% endif %}
+              {% endif %}
+            {% endfor %}
+            {{ ns.hat and ns.offen }}
+      sequence:
+        - variables:
+            v_log: "Anker-Kalibrierung gestartet – nur offene Punkte, winkelbasiert"
+        - service: logbook.log
+          data:
+            name: "{{ system_name }}"
+            message: "{{ v_log }}"
+        - service: input_text.set_value
+          target:
+            entity_id: "{{ logbuch }}"
+          data:
+            value: "{{ v_log }}"
+
+        - repeat:
+            for_each:
+              - deg: 10
+                ent: "{{ anker_10 }}"
+              - deg: 20
+                ent: "{{ anker_20 }}"
+              - deg: 30
+                ent: "{{ anker_30 }}"
+              - deg: 40
+                ent: "{{ anker_40 }}"
+              - deg: 50
+                ent: "{{ anker_50 }}"
+              - deg: 60
+                ent: "{{ anker_60 }}"
+            sequence:
+              - variables:
+                  v_kal_deg: "{{ repeat.item.deg | float(0) }}"
+                  v_kal_ent: "{{ repeat.item.ent }}"
+              - if:
+                  # Nur belegte UND noch offene Anker lernen.
+                  # Zielgrad muss außerdem im Fahrbereich liegen.
+                  - condition: template
+                    value_template: >-
+                      {% set wand = wandwinkel | string | replace(',', '.') | float(7) %}
+                      {% set maxw = maximalwinkel | string | replace(',', '.') | float(61) %}
+                      {{ v_kal_ent != '' and v_kal_ent != 'none'
+                         and states(v_kal_ent) not in ['unknown','unavailable']
+                         and states(v_kal_ent) | float(0) <= 0
+                         and v_kal_deg | float(0) > wand + 1
+                         and v_kal_deg | float(0) < maxw - 1 }}
+                then:
+                  - service: logbook.log
+                    data:
+                      name: "{{ system_name }}"
+                      message: "Anker {{ v_kal_deg | round(0) | int }}° wird gelernt (3 Runden)"
+
+                  - repeat:
+                      count: 3
+                      sequence:
+                        - variables:
+                            v_runde: "{{ repeat.index }}"
+
+                        # ── Sicherheits-Check vor jeder Runde ──
+                        # v1.6.23: Live-Abfrage. v_prio ist der Stand beim Start der Kalibrierung
+                        # (= 7), der Abbruch hat deshalb nie gegriffen.
+                        - if:
+                            - condition: template
+                              value_template: >-
+                                {{ states(wetterdienst) in ['lightning', 'lightning-rainy', 'hail', 'exceptional']
+                                   or (states(windsensor) | float(0) > windlimit | float(50)
+                                       if windsensor != '' and states(windsensor) not in ['unknown', 'unavailable']
+                                       else states(wetterdienst) in ['windy', 'windy-variant'])
+                                   or (is_state(regensensor, 'on') or states(regensensor) | lower in ['nass', 'wet', 'rain', 'raining']
+                                       if regensensor != '' and states(regensensor) not in ['unknown', 'unavailable']
+                                       else states(wetterdienst) in ['rainy', 'pouring', 'snowy-rainy', 'lightning-rainy', 'hail'])
+                                   or states(aussentemperatur) | float(99) < 0.5
+                                   or states(automatik_schalter) != 'on'
+                                   or (states('sun.sun') != 'above_horizon' and (now().hour >= 12 or now().hour < 7)) }}
+                          then:
+                            - service: switch.turn_off
+                              target:
+                                entity_id: "{{ relais_ausfahren }}"
+                            - service: switch.turn_off
+                              target:
+                                entity_id: "{{ relais_einfahren }}"
+                            - service: logbook.log
+                              data:
+                                name: "{{ system_name }}"
+                                message: >-
+                                  Anker-Kalibrierung UNTERBROCHEN bei {{ v_kal_deg | round(0) | int }}°
+                                  (Wetter/Frost/Automatik/Abend) – wird später fortgesetzt
+                            - service: input_text.set_value
+                              target:
+                                entity_id: "{{ logbuch }}"
+                              data:
+                                value: >-
+                                  Anker-Kalibrierung unterbrochen bei {{ v_kal_deg | round(0) | int }}° –
+                                  Fortsetzung automatisch
+                            - stop: "Sicherheitsabbruch"
+
+                        # ── Sensor noch da? ──
+                        - if:
+                            - condition: template
+                              value_template: >-
+                                {{ states(ist_winkel_sensor) in ['unknown','unavailable','none'] }}
+                          then:
+                            - service: logbook.log
+                              data:
+                                name: "{{ system_name }}"
+                                message: "Anker-Kalibrierung ABGEBROCHEN – Winkelsensor offline"
+                            - stop: "Sensor offline"
+
+                        # ── Schritt 1: an die Wand (immer von unten anfahren) ──
+                        - if:
+                            - condition: template
+                              value_template: "{{ v_esp32_modus }}"
+                          then:
+                            - service: number.set_value
+                              target:
+                                entity_id: "{{ zielwinkel_entity }}"
+                              data:
+                                value: "{{ wandwinkel | string | replace(',', '.') | float(7) }}"
+                          else:
+                            - service: cover.close_cover
+                              target:
+                                entity_id: "{{ heber }}"
+                        - wait_template: >-
+                            {{ (states(ist_winkel_sensor) | float(99)
+                                - (wandwinkel | string | replace(',', '.') | float(7))) | abs
+                               <= (drift_toleranz | float(3)) }}
+                          timeout: "00:02:30"
+                          continue_on_timeout: true
+                        - delay:
+                            seconds: 3
+
+                        # ── Schritt 2: auf die ZIELGRADZAHL fahren ──
+                        # v1.6.22: auch in Runde 2 und 3 winkelbasiert!
+                        - if:
+                            - condition: template
+                              value_template: "{{ v_esp32_modus }}"
+                          then:
+                            # ESP regelt selbst gegen den Winkel und stoppt sauber
+                            - service: number.set_value
+                              target:
+                                entity_id: "{{ zielwinkel_entity }}"
+                              data:
+                                value: "{{ v_kal_deg | float(0) }}"
+                            - wait_template: >-
+                                {{ (states(ist_winkel_sensor) | float(0)
+                                    - v_kal_deg | float(0)) | abs <= 1.5 }}
+                              timeout: "00:02:30"
+                              continue_on_timeout: false
+                          else:
+                            # Cover-Modus: hochfahren und beim Zielwinkel stoppen
+                            - service: cover.open_cover
+                              target:
+                                entity_id: "{{ heber }}"
+                            - wait_template: >-
+                                {{ states(ist_winkel_sensor) | float(0) >= v_kal_deg | float(0) }}
+                              timeout: "00:02:30"
+                              continue_on_timeout: false
+                            - service: cover.stop_cover
+                              target:
+                                entity_id: "{{ heber }}"
+
+                        # ── Einschwingen lassen, dann erst messen ──
+                        # Der Antrieb läuft nach, das Panel pendelt, der
+                        # gleitende Mittelwert im Sensor hinkt nach.
+                        - delay:
+                            seconds: 5
+
+                        # ── Plausibilität: wirklich am Ziel angekommen? ──
+                        - if:
+                            - condition: template
+                              value_template: >-
+                                {{ (states(ist_winkel_sensor) | float(0)
+                                    - v_kal_deg | float(0)) | abs > 3 }}
+                          then:
+                            - service: logbook.log
+                              data:
+                                name: "{{ system_name }}"
+                                message: >-
+                                  Anker {{ v_kal_deg | round(0) | int }}° R{{ v_runde }}
+                                  VERWORFEN – Ist {{ states(ist_winkel_sensor) | float(0) | round(1) }}°
+                                  zu weit vom Ziel
+                          else:
+                            - service: input_number.set_value
+                              target:
+                                entity_id: "{{ v_kal_ent }}"
+                              data:
+                                value: >-
+                                  {% set neu = state_attr(heber, 'current_position') | float(0) %}
+                                  {% set alt = states(v_kal_ent) | float(0) %}
+                                  {% if alt <= 0 %}
+                                    {{ neu | round(0) | int }}
+                                  {% else %}
+                                    {{ ((alt + neu) / 2) | round(0) | int }}
+                                  {% endif %}
+                            - service: logbook.log
+                              data:
+                                name: "{{ system_name }}"
+                                message: >-
+                                  Anker {{ v_kal_deg | round(0) | int }}° R{{ v_runde }}/3:
+                                  Ist {{ states(ist_winkel_sensor) | float(0) | round(1) }}° →
+                                  {{ state_attr(heber,'current_position') | int(0) }}%
+                                  (Ø {{ states(v_kal_ent) | float(0) | round(0) | int }}%)
+
+                  - variables:
+                      v_log: >-
+                        Anker {{ v_kal_deg | round(0) | int }}° gelernt:
+                        {{ states(v_kal_ent) | float(0) | round(0) | int }}%
+                  - service: logbook.log
+                    data:
+                      name: "{{ system_name }}"
+                      message: "{{ v_log }}"
+                  - service: input_text.set_value
+                    target:
+                      entity_id: "{{ logbuch }}"
+                    data:
+                      value: "{{ v_log }}"
+
+        # ── Abschluss: zurück an die Wand ──
+        - if:
+            - condition: template
+              value_template: "{{ v_esp32_modus }}"
+          then:
+            - service: number.set_value
+              target:
+                entity_id: "{{ zielwinkel_entity }}"
+              data:
+                value: "{{ wandwinkel | string | replace(',', '.') | float(7) }}"
+          else:
+            - service: cover.close_cover
+              target:
+                entity_id: "{{ heber }}"
+        - wait_template: >-
+            {{ (states(ist_winkel_sensor) | float(99)
+                - (wandwinkel | string | replace(',', '.') | float(7))) | abs
+               <= (drift_toleranz | float(3)) }}
+          timeout: "00:02:30"
+          continue_on_timeout: true
+
+        - variables:
+            v_log: >-
+              Anker-Kalibrierung fertig –
+              {% for e in [anker_10, anker_20, anker_30, anker_40, anker_50, anker_60] %}
+                {%- if e != '' and e != 'none' %}{{ states(e) | float(0) | round(0) | int }}%
+                {% if not loop.last %}/{% endif %}{% endif -%}
+              {% endfor %}
+              · Anker einfrieren empfohlen
+        - service: logbook.log
+          data:
+            name: "{{ system_name }}"
+            message: "{{ v_log }}"
+        - service: input_text.set_value
+          target:
+            entity_id: "{{ logbuch }}"
+          data:
+            value: "{{ v_log }}"
+        - if:
+            - condition: template
+              value_template: "{{ push_warnung and push_ziel != '' }}"
+          then:
+            - service: "{{ push_ziel }}"
+              data:
+                title: "Solar Tracker – Kalibrierung"
+                message: "{{ system_name }}: Anker-Kalibrierung fertig!"
+
+    - conditions:
+        - condition: trigger
+          id: morgen_nullung
+      sequence:
+        - choose:
+          - conditions:
+              - condition: template
+                value_template: "{{ v_frost }}"
+            sequence:
+              - service: input_boolean.turn_on
+                target:
+                  entity_id: !input nullung_ausstehend
+              - variables:
+                  v_log: "Nullung verschoben – Frost ({{ states(aussentemperatur) | round(1) }}°C)"
+              - service: logbook.log
+                data:
+                  name: "{{ system_name }}"
+                  message: "{{ v_log }}"
+              - service: input_text.set_value
+                target:
+                  entity_id: "{{ logbuch }}"
+                data:
+                  value: "{{ v_log }}"
+              - if:
+                  - condition: template
+                    value_template: "{{ push_warnung and push_ziel != '' }}"
+                then:
+                  - service: "{{ push_ziel }}"
+                    data:
+                      message: "{{ system_name }}: {{ v_log }}"
+                      title: "Solar Tracker – Frost"
+          # v1.6.23: Auch bei Regen, Sturm oder Unwetter (Prio 0–2) wird nicht genullt –
+          # die Nullung fährt das Panel kurz aus. Sie wird über denselben Helfer
+          # vorgemerkt und nachgeholt, sobald das Wetter passt.
+          - conditions:
+              - condition: template
+                value_template: "{{ v_prio | int in [0, 1, 2] }}"
+            sequence:
+              - service: input_boolean.turn_on
+                target:
+                  entity_id: !input nullung_ausstehend
+              - variables:
+                  v_log: "Nullung verschoben – {{ v_grund | trim }}"
+              - service: logbook.log
+                data:
+                  name: "{{ system_name }}"
+                  message: "{{ v_log }}"
+              - service: input_text.set_value
+                target:
+                  entity_id: "{{ logbuch }}"
+                data:
+                  value: "{{ v_log }}"
+              - if:
+                  - condition: template
+                    value_template: "{{ push_warnung and push_ziel != '' }}"
+                then:
+                  - service: "{{ push_ziel }}"
+                    data:
+                      message: "{{ system_name }}: {{ v_log }}"
+                      title: "Solar Tracker – Nullung verschoben"
+          - conditions:
+              - condition: template
+                value_template: "{{ not v_frost and v_prio | int >= 4 }}"
+            sequence:
+              - alias: "Nullung Sequenz"
+                sequence: &nullung_sequence
+                  - service: cover.set_cover_position
+                    target:
+                      entity_id: "{{ heber }}"
+                    data:
+                      position: 5
+                  - delay:
+                      seconds: 3
+                  - service: cover.close_cover
+                    target:
+                      entity_id: "{{ heber }}"
+                  - wait_template: "{{ state_attr(heber, 'current_position') | int(100) == 0 }}"
+                    timeout: "00:02:00"
+                    continue_on_timeout: true
+                  - service: cover.stop_cover
+                    target:
+                      entity_id: "{{ heber }}"
+                  - delay:
+                      seconds: 2
+                  - service: switch.turn_on
+                    target:
+                      entity_id: "{{ relais_einfahren }}"
+                  - delay:
+                      seconds: "{{ v_relay_zeit }}"
+                  - service: switch.turn_off
+                    target:
+                      entity_id: "{{ relais_einfahren }}"
+                  - delay:
+                      seconds: 2
+                  - service: cover.close_cover
+                    target:
+                      entity_id: "{{ heber }}"
+                  - delay:
+                      seconds: 3
+                  - if:
+                      - condition: template
+                        value_template: >-
+                          {{ ist_winkel_sensor != '' and
+                             states(ist_winkel_sensor) not in ['unknown','unavailable','none'] and
+                             (states(ist_winkel_sensor) | float(0) - wandwinkel | float(7)) | abs > (drift_toleranz | float(3) + 3) }}
+                    then:
+                      - service: switch.turn_on
+                        target:
+                          entity_id: "{{ relais_einfahren }}"
+                      - delay:
+                          seconds: 10
+                      - service: switch.turn_off
+                        target:
+                          entity_id: "{{ relais_einfahren }}"
+                      - delay:
+                          seconds: 2
+                      - service: cover.close_cover
+                        target:
+                          entity_id: "{{ heber }}"
+                      - delay:
+                          seconds: 2
+                      - service: logbook.log
+                        data:
+                          name: "{{ system_name }}"
+                          message: "Nullung Nachkorrektur – Sensor war {{ states(ist_winkel_sensor) | float(0) | round(1) }}° erwartet {{ wandwinkel }}°"
+                  - service: input_boolean.turn_off
+                    target:
+                      entity_id: !input nullung_ausstehend
+                  - delay:
+                      seconds: 2
+                  # v1.6.23: Live-Prüfung. v_endlage_fehler wird beim Auslösen der Automation
+                  # berechnet, also VOR der Nullung, und sagte nichts über das Ergebnis aus.
+                  - if:
+                      - condition: template
+                        value_template: >-
+                          {{ ist_winkel_sensor != '' and
+                             states(ist_winkel_sensor) not in ['unknown','unavailable','none'] and
+                             (states(ist_winkel_sensor) | float(0) - wandwinkel | float(7)) | abs
+                               > [drift_toleranz | float(3), 8.0] | max }}
+                    then:
+                      - service: logbook.log
+                        data:
+                          name: "{{ system_name }}"
+                          message: "Endlage FEHLER nach Nullung – Ist {{ states(ist_winkel_sensor) | float(0) | round(1) }}° erwartet {{ wandwinkel }}°"
+                      - if:
+                          - condition: template
+                            value_template: "{{ push_warnung and push_ziel != '' }}"
+                        then:
+                          - service: "{{ push_ziel }}"
+                            data:
+                              message: "{{ system_name }}: Endlage-Fehler nach Nullung – bitte prüfen"
+                              title: "Solar Tracker – Endlage"
+                  - delay:
+                      seconds: 30
+                  - variables:
+                      v_log: "Nullung abgeschlossen ({{ v_relay_zeit }}s) – starte Tracking"
+                  - service: logbook.log
+                    data:
+                      name: "{{ system_name }}"
+                      message: "{{ v_log }}"
+                  - service: input_text.set_value
+                    target:
+                      entity_id: "{{ logbuch }}"
+                    data:
+                      value: "{{ v_log }}"
+                  - if:
+                      - condition: template
+                        value_template: "{{ push_warnung and push_ziel != '' }}"
+                    then:
+                      - service: "{{ push_ziel }}"
+                        data:
+                          message: "{{ system_name }}: Nullung abgeschlossen"
+                          title: "Solar Tracker – Nullung"
+                  - choose:
+                      - conditions:
+                          - condition: template
+                            value_template: "{{ v_prio | int == 7 and v_lux_ok and v_bewegung_noetig }}"
+                        sequence: &tracking_fahrt
+                          - choose:
+                            - conditions:
+                                - condition: template
+                                  value_template: "{{ v_esp32_modus }}"
+                              sequence:
+                                - service: number.set_value
+                                  target:
+                                    entity_id: "{{ zielwinkel_entity }}"
+                                  data:
+                                    value: "{{ v_target_angle | round(1) }}"
+                                - variables:
+                                    v_log: "Tracking (ESP32) | {{ v_target_angle | round(1) }}° | Ist {{ v_aktuell_winkel | round(1) }}° | {{ v_pv_gesamt }}W{% if v_effizienz | float(-1) > 0 %} ({{ v_effizienz | round(0) }}%){% endif %} | POA={{ v_poa | round(0) }}W/m² Th={{ v_leistung_theoretisch | round(0) }}W"
+                                - service: logbook.log
+                                  data:
+                                    name: "{{ system_name }}"
+                                    message: "{{ v_log }}"
+                                - service: input_text.set_value
+                                  target:
+                                    entity_id: "{{ logbuch }}"
+                                  data:
+                                    value: "{{ v_log }}"
+                            - conditions:
+                                - condition: template
+                                  value_template: "{{ not v_esp32_modus and v_ist_winkel_online }}"
+                              sequence:
+                                - variables:
+                                    v_richtung: >-
+                                      {% if invertieren %}
+                                        {{ 'close' if v_aktuell_winkel < v_target_angle else 'open' }}
+                                      {% else %}
+                                        {{ 'open' if v_aktuell_winkel < v_target_angle else 'close' }}
+                                      {% endif %}
+                                - service: "cover.{{ v_richtung }}_cover"
+                                  target:
+                                    entity_id: "{{ heber }}"
+                                - wait_template: >-
+                                    {% set ist = states(ist_winkel_sensor) | float(0) %}
+                                    {% set tol = (hysterese | float(5)) / 2 %}
+                                    {% if v_richtung == 'open' %}
+                                      {{ ist >= v_target_angle | float(0) - tol }}
+                                    {% else %}
+                                      {{ ist <= v_target_angle | float(0) + tol }}
+                                    {% endif %}
+                                  timeout: "00:00:15"
+                                  continue_on_timeout: true
+                                - service: cover.stop_cover
+                                  target:
+                                    entity_id: "{{ heber }}"
+                                - delay:
+                                    seconds: 3
+                                - if:
+                                    - condition: template
+                                      value_template: "{{ v_richtung == 'open' and state_attr(heber,'current_position')|int(0) > 2 }}"
+                                  then:
+                                    - repeat:
+                                        for_each:
+                                          - deg: 10
+                                            ent: "{{ anker_10 }}"
+                                          - deg: 20
+                                            ent: "{{ anker_20 }}"
+                                          - deg: 30
+                                            ent: "{{ anker_30 }}"
+                                          - deg: 40
+                                            ent: "{{ anker_40 }}"
+                                          - deg: 50
+                                            ent: "{{ anker_50 }}"
+                                          - deg: 60
+                                            ent: "{{ anker_60 }}"
+                                        sequence:
+                                          - if:
+                                              - condition: template
+                                                value_template: >-
+                                                  {{ not (anker_einfrieren | bool(false)) and
+                                                     repeat.item.ent != '' and
+                                                     repeat.item.ent != 'none' and
+                                                     (states(ist_winkel_sensor) | float(0) - repeat.item.deg) | abs < 2.5 and
+                                                     state_attr(heber, 'current_position') | int(0) > states(repeat.item.ent) | float(0) }}
+                                            then:
+                                              - service: input_number.set_value
+                                                target:
+                                                  entity_id: "{{ repeat.item.ent }}"
+                                                data:
+                                                  value: "{{ state_attr(heber, 'current_position') | int(0) }}"
+                                              - service: logbook.log
+                                                data:
+                                                  name: "{{ system_name }}"
+                                                  message: "Anker {{ repeat.item.deg }}° gelernt: {{ state_attr(heber, 'current_position') | int(0) }}%"
+                                - variables:
+                                    v_log: "Tracking (Sensor) | {{ v_target_angle | round(1) }}° | Ist {{ states(ist_winkel_sensor) | float(0) | round(1) }}° | {{ v_pv_gesamt }}W{% if v_effizienz | float(-1) > 0 %} ({{ v_effizienz | round(0) }}%){% endif %} | POA={{ v_poa | round(0) }}W/m² Th={{ v_leistung_theoretisch | round(0) }}W"
+                                - service: logbook.log
+                                  data:
+                                    name: "{{ system_name }}"
+                                    message: "{{ v_log }}"
+                                - service: input_text.set_value
+                                  target:
+                                    entity_id: "{{ logbuch }}"
+                                  data:
+                                    value: "{{ v_log }}"
+                            - conditions:
+                                - condition: template
+                                  value_template: "{{ not v_esp32_modus and not v_ist_winkel_online }}"
+                              sequence:
+                                - service: cover.set_cover_position
+                                  target:
+                                    entity_id: "{{ heber }}"
+                                  data:
+                                    position: "{{ v_cover_pos | int }}"
+                                - delay:
+                                    seconds: 3
+                                - variables:
+                                    v_log: "Tracking (Fallback) | {{ v_target_angle | round(1) }}° | Soll {{ v_cover_pos | int }}% | {{ v_pv_gesamt }}W"
+                                - service: logbook.log
+                                  data:
+                                    name: "{{ system_name }}"
+                                    message: "{{ v_log }}"
+                                - service: input_text.set_value
+                                  target:
+                                    entity_id: "{{ logbuch }}"
+                                  data:
+                                    value: "{{ v_log }}"
+
+    - conditions:
+        # v1.6.23: Nicht nur der Frost-Trigger, sondern auch die laufenden Tracking-
+        # und Wetter-Trigger prüfen nach, ob eine vorgemerkte Nullung jetzt dran ist.
+        # Grund: Der Temperatur-Trigger feuert nur EINMAL beim Überschreiten von 0,5 °C.
+        # Passte in dem Moment etwas anderes nicht (Regen, zu früh), blieb die Nullung
+        # sonst den ganzen Tag liegen. Der Sonnen-Trigger kommt alle paar Minuten wieder.
+        - condition: trigger
+          id:
+            - frost_ok
+            - resume_tracking
+            - tracking
+        - condition: state
+          entity_id: !input nullung_ausstehend
+          state: "on"
+        # Nachholen NUR ohne Frost, Regen, Sturm und Unwetter (Prio 0–3). Ohne diese
+        # Bedingung feuerte der Trigger "nullung_ausstehend → on" direkt nach dem
+        # eigenen Setzen der Verschiebung (07:15) und holte die Nullung sofort nach.
+        - condition: template
+          value_template: "{{ not v_frost and v_prio | int >= 4 }}"
+        # Fenster: ab der Nullungs-Uhrzeit bis Sonnenuntergang. Vor Sonnenaufgang zählt
+        # der Vormittag mit (im Winter liegt die Nullungs-Uhrzeit vor Sonnenaufgang).
+        - condition: template
+          value_template: "{{ now() >= today_at(nullung_uhrzeit) and (v_sonne_oben or now().hour < 12) }}"
+      sequence:
+        - variables:
+            v_log: "Frost/Wetter vorbei – Nullung wird nachgeholt"
+        - service: logbook.log
+          data:
+            name: "{{ system_name }}"
+            message: "{{ v_log }}"
+        - service: input_text.set_value
+          target:
+            entity_id: "{{ logbuch }}"
+          data:
+            value: "{{ v_log }}"
+        - sequence: *nullung_sequence
+
+    - conditions:
+        - condition: trigger
+          id: stundlicher_status
+        - condition: template
+          value_template: >-
+            {{ push_stundlicher_status and push_ziel != ''
+               and v_prio | int == 7
+               and state_attr('sun.sun', 'elevation') | float(0) > 0
+               and v_pv_gesamt | float(0) > 0 }}
+      sequence:
+        - service: "{{ push_ziel }}"
+          data:
+            message: >-
+              {{ system_name }} {{ v_prio_symbol }} |
+              {{ v_aktuell_winkel | round(1) }}° |
+              {{ v_pv_gesamt | round(0) }}W
+              {% if v_effizienz | float(-1) > 0 %}({{ v_effizienz | round(0) }}%){% endif %} |
+              {% if panel_temp_sensor != '' and
+                   states(panel_temp_sensor) not in ['unknown','unavailable','none'] %}
+              {{ states(panel_temp_sensor) | float(0) | round(1) }}°C |
+              {% endif %}
+              ☀️ {{ state_attr('sun.sun', 'elevation') | round(1) }}°
+            title: "Solar Tracker – Status"
+
+    - conditions:
+        - condition: trigger
+          id: resume_tracking
+        - condition: template
+          value_template: "{{ v_prio | int == 7 and v_lux_ok }}"
+      sequence:
+        - variables:
+            v_log: "Wetter OK – nehme Tracking wieder auf"
+        - service: logbook.log
+          data:
+            name: "{{ system_name }}"
+            message: "{{ v_log }}"
+        - service: input_text.set_value
+          target:
+            entity_id: "{{ logbuch }}"
+          data:
+            value: "{{ v_log }}"
+        - if:
+            - condition: template
+              value_template: "{{ push_warnung and push_ziel != '' }}"
+          then:
+            - service: "{{ push_ziel }}"
+              data:
+                message: "{{ system_name }}: Wetter OK – Tracking läuft wieder"
+                title: "Solar Tracker – Tracking"
+        - choose:
+            - conditions:
+                - condition: template
+                  value_template: "{{ v_bewegung_noetig }}"
+              sequence: *tracking_fahrt
+
+    - conditions:
+        - condition: trigger
+          id:
+            - tracking
+            - wetter_check
+        - condition: template
+          value_template: >-
+            {{ not (trigger.id == 'tracking' and v_bereits_eingefahren and v_prio | int < 7) and
+               not (trigger.id == 'wetter_check' and regensensor != '' and
+                    states(regensensor) not in ['unknown','unavailable','none']) }}
+      sequence:
+        - choose:
+
+          - conditions:
+              - condition: template
+                value_template: "{{ v_prio | int in [0, 1] and not v_bereits_eingefahren }}"
+            sequence:
+              - variables:
+                  v_log: "Sicherheitsfahrt – {{ v_grund }}"
+              - service: logbook.log
+                data:
+                  name: "{{ system_name }}"
+                  message: "{{ v_log }}"
+              - service: input_text.set_value
+                target:
+                  entity_id: "{{ logbuch }}"
+                data:
+                  value: "{{ v_log }}"
+              - if:
+                  - condition: template
+                    value_template: "{{ push_wetterwarnung and push_ziel != '' and states(automatik_schalter) == 'on' }}"
+                then:
+                  - service: "{{ push_ziel }}"
+                    data:
+                      message: "{{ system_name }}: {{ v_log }}"
+                      title: "Solar Tracker – Sicherheitsfahrt"
+              - if:
+                  - condition: template
+                    value_template: "{{ v_esp32_modus }}"
+                then:
+                  - service: number.set_value
+                    target:
+                      entity_id: "{{ zielwinkel_entity }}"
+                    data:
+                      value: "{{ wandwinkel | float(7) }}"
+                else:
+                  - service: cover.close_cover
+                    target:
+                      entity_id: "{{ heber }}"
+                  - delay:
+                      seconds: 2
+                  - service: switch.turn_on
+                    target:
+                      entity_id: "{{ relais_einfahren }}"
+                  - delay:
+                      seconds: "{{ v_relay_zeit }}"
+                  - service: switch.turn_off
+                    target:
+                      entity_id: "{{ relais_einfahren }}"
+                  - delay:
+                      seconds: 2
+                  - service: cover.close_cover
+                    target:
+                      entity_id: "{{ heber }}"
+              - variables:
+                  v_log: "Sicherheitsfahrt abgeschlossen"
+              - service: logbook.log
+                data:
+                  name: "{{ system_name }}"
+                  message: "{{ v_log }}"
+              - service: input_text.set_value
+                target:
+                  entity_id: "{{ logbuch }}"
+                data:
+                  value: "{{ v_log }}"
+              - choose:
+                  - conditions:
+                      - condition: template
+                        value_template: "{{ v_prio | int == 7 and v_lux_ok and v_bewegung_noetig }}"
+                    sequence: *tracking_fahrt
+
+          - conditions:
+              - condition: template
+                value_template: "{{ v_prio | int == 2 and not v_bereits_eingefahren }}"
+            sequence:
+              - variables:
+                  v_log: >-
+                    Regen erkannt –
+                    {% if regen_wartezeit | int(0) > 0 %}
+                    warte {{ regen_wartezeit }} Minuten zur Regenreinigung
+                    {% else %}
+                    sofort einfahren
+                    {% endif %}
+              - service: logbook.log
+                data:
+                  name: "{{ system_name }}"
+                  message: "{{ v_log }}"
+              - service: input_text.set_value
+                target:
+                  entity_id: "{{ logbuch }}"
+                data:
+                  value: "{{ v_log }}"
+              - if:
+                  - condition: template
+                    value_template: "{{ push_wetterwarnung and push_ziel != '' and states(automatik_schalter) == 'on' }}"
+                then:
+                  - service: "{{ push_ziel }}"
+                    data:
+                      message: "{{ system_name }}: {{ v_log }}"
+                      title: "Solar Tracker – Regen"
+              - if:
+                  - condition: template
+                    value_template: "{{ regen_wartezeit | int(0) > 0 }}"
+                then:
+                  - delay:
+                      minutes: "{{ regen_wartezeit | int(0) }}"
+              # v1.6.7: 2. Regenprüfung nach Wartezeit
+              # v1.6.23: Live-Abfrage des Regensensors. v_regen ist der Stand beim Auslösen
+              # (= Regen), damit war die Prüfung nie erfüllt und es wurde immer eingefahren.
+              - if:
+                  - condition: template
+                    value_template: >-
+                      {% if regensensor != "" and states(regensensor) not in ['unknown', 'unavailable'] %}
+                        {{ not (is_state(regensensor, 'on') or
+                                states(regensensor) | lower in ['nass', 'wet', 'rain', 'raining']) }}
+                      {% else %}
+                        {{ states(wetterdienst) not in ['rainy', 'pouring', 'snowy-rainy', 'lightning-rainy', 'hail'] }}
+                      {% endif %}
+                then:
+                  - variables:
+                      v_log: "Regen vorbei nach Reinigungszeit – Tracking wird fortgesetzt"
+                  - service: logbook.log
+                    data:
+                      name: "{{ system_name }}"
+                      message: "{{ v_log }}"
+                  - service: input_text.set_value
+                    target:
+                      entity_id: "{{ logbuch }}"
+                    data:
+                      value: "{{ v_log }}"
+                  - if:
+                      - condition: template
+                        value_template: "{{ push_wetterwarnung and push_ziel != '' and states(automatik_schalter) == 'on' }}"
+                    then:
+                      - service: "{{ push_ziel }}"
+                        data:
+                          message: "{{ system_name }}: Regen vorbei – Tracking läuft wieder"
+                          title: "Solar Tracker – Regen vorbei"
+                  # Das Panel steht noch auf seinem Winkel. Nachgeführt wird mit dem
+                  # nächsten Sonnen-Trigger (frische Werte statt Stand von vor der Wartezeit).
+                else:
+                  # Regen immer noch aktiv → einfahren
+                  - if:
+                      - condition: template
+                        value_template: "{{ v_esp32_modus }}"
+                    then:
+                      - service: number.set_value
+                        target:
+                          entity_id: "{{ zielwinkel_entity }}"
+                        data:
+                          value: "{{ wandwinkel | float(7) }}"
+                    else:
+                      - service: cover.close_cover
+                        target:
+                          entity_id: "{{ heber }}"
+                      - delay:
+                          seconds: 2
+                      - service: switch.turn_on
+                        target:
+                          entity_id: "{{ relais_einfahren }}"
+                      - delay:
+                          seconds: "{{ v_relay_zeit }}"
+                      - service: switch.turn_off
+                        target:
+                          entity_id: "{{ relais_einfahren }}"
+                      - delay:
+                          seconds: 2
+                      - service: cover.close_cover
+                        target:
+                          entity_id: "{{ heber }}"
+                  - variables:
+                      v_log: "Regen – Sicherheitsfahrt abgeschlossen"
+                  - service: logbook.log
+                    data:
+                      name: "{{ system_name }}"
+                      message: "{{ v_log }}"
+                  - service: input_text.set_value
+                    target:
+                      entity_id: "{{ logbuch }}"
+                    data:
+                      value: "{{ v_log }}"
+
+          - conditions:
+              - condition: template
+                value_template: "{{ v_prio | int == 3 }}"
+            sequence:
+              - variables:
+                  v_log: "Frost ({{ states(aussentemperatur) | round(1) }}°C) – Tracking pausiert"
+              # v1.6.23: Im ESP32-Modus über den Zielwinkel einfahren – wie bei Regen,
+              # Sturm und Abend. Vorher nur cover.close_cover, der Zielwinkel blieb stehen.
+              - if:
+                  - condition: template
+                    value_template: "{{ v_esp32_modus }}"
+                then:
+                  - service: number.set_value
+                    target:
+                      entity_id: "{{ zielwinkel_entity }}"
+                    data:
+                      value: "{{ wandwinkel | float(7) }}"
+                else:
+                  - service: cover.close_cover
+                    target:
+                      entity_id: "{{ heber }}"
+              - service: logbook.log
+                data:
+                  name: "{{ system_name }}"
+                  message: "{{ v_log }}"
+              - service: input_text.set_value
+                target:
+                  entity_id: "{{ logbuch }}"
+                data:
+                  value: "{{ v_log }}"
+
+          - conditions:
+              - condition: template
+                value_template: "{{ v_prio | int == 4 }}"
+            sequence:
+              - variables:
+                  v_log: "Automatik aus – Tracking pausiert"
+              - service: logbook.log
+                data:
+                  name: "{{ system_name }}"
+                  message: "{{ v_log }}"
+              - service: input_text.set_value
+                target:
+                  entity_id: "{{ logbuch }}"
+                data:
+                  value: "{{ v_log }}"
+
+          - conditions:
+              - condition: template
+                value_template: "{{ v_prio | int == 5 and not v_bereits_eingefahren and not v_einfahr_phase }}"
+            sequence:
+              - choose:
+                  # ═══ MODUS A: Weiches Abend-Absenken (v1.6.19) ═══
+                  - conditions:
+                      - condition: template
+                        value_template: "{{ abend_absenken | string | lower in ['true','on','yes','1'] and v_sonne_hinten | string | lower in ['true','on','yes','1'] }}"
+                    sequence:
+                      # Zielwinkel folgt linear der Restleistung. Nur NACH UNTEN fahren, wenn
+                      # der Winkel spürbar sinkt (>1° – darf Hysterese unterlaufen).
+                      # v1.6.23: Ratsche – nie wieder ausfahren, wenn die Leistung steigt.
+                      - if:
+                          - condition: template
+                            value_template: "{{ (v_aktuell_winkel | float(0) - v_absenk_zielwinkel | float(7)) > 1.0 }}"
+                        then:
+                          - variables:
+                              v_log: "Abend-Absenken – {{ v_absenk_zielwinkel | round(1) }}° bei {{ v_pv_gesamt | round(0) }}W (Start {{ absenk_start_watt }}W → Park {{ parkwinkel | float(30) | round(0) | int }}°, 0W → Wand {{ wandwinkel | float(7) | round(0) | int }}°)"
+                          - service: logbook.log
+                            data:
+                              name: "{{ system_name }}"
+                              message: "{{ v_log }}"
+                          - service: input_text.set_value
+                            target:
+                              entity_id: "{{ logbuch }}"
+                            data:
+                              value: "{{ v_log }}"
+                          - if:
+                              - condition: template
+                                value_template: "{{ v_esp32_modus }}"
+                            then:
+                              - service: number.set_value
+                                target:
+                                  entity_id: "{{ zielwinkel_entity }}"
+                                data:
+                                  value: "{{ v_absenk_zielwinkel | float(7) }}"
+                            else:
+                              - service: cover.set_cover_position
+                                target:
+                                  entity_id: "{{ heber }}"
+                                data:
+                                  position: >-
+                                    {% set wand = wandwinkel | float(7) %}
+                                    {% set max_w = maximalwinkel | float(61) %}
+                                    {% set ziel = v_absenk_zielwinkel | float(7) %}
+                                    {% set pos = ((ziel - wand) / (max_w - wand) * 100) | round(0) | int %}
+                                    {{ [0, [pos, 100] | min] | max }}
+
+                # ═══ MODUS B: Klassisch (Sprung Parkwinkel → warten → Wandwinkel) ═══
+                default:
+                  # v1.6.23: Park-Schritte nur, wenn die Sonne am Abend hinter das Panel wandert
+                  - if:
+                      - condition: template
+                        value_template: "{{ v_sonne_hinten | string | lower in ['true','on','yes','1'] }}"
+                    then:
+                      # Schritt 1: Auf Parkwinkel fahren (sofern nötig)
+                      - variables:
+                          v_log: "Abend – fahre auf Parkwinkel {{ parkwinkel | float(30) | round(0) | int }}° und warte auf PV < {{ pv_einfahren_schwelle }}W (aktuell {{ v_pv_gesamt | round(0) }}W)"
+                      - service: logbook.log
+                        data:
+                          name: "{{ system_name }}"
+                          message: "{{ v_log }}"
+                      - service: input_text.set_value
+                        target:
+                          entity_id: "{{ logbuch }}"
+                        data:
+                          value: "{{ v_log }}"
+                      - if:
+                          - condition: template
+                            value_template: "{{ (v_aktuell_winkel | float(0) - parkwinkel | float(30)) | abs > 3 }}"
+                        then:
+                          - if:
+                              - condition: template
+                                value_template: "{{ v_esp32_modus }}"
+                            then:
+                              - service: number.set_value
+                                target:
+                                  entity_id: "{{ zielwinkel_entity }}"
+                                data:
+                                  value: "{{ parkwinkel | float(30) }}"
+                            else:
+                              - service: cover.set_cover_position
+                                target:
+                                  entity_id: "{{ heber }}"
+                                data:
+                                  position: >-
+                                    {% set wand = wandwinkel | float(7) %}
+                                    {% set max_w = maximalwinkel | float(61) %}
+                                    {% set park = parkwinkel | float(30) %}
+                                    {% set pos = ((park - wand) / (max_w - wand) * 100) | round(0) | int %}
+                                    {{ [0, [pos, 100] | min] | max }}
+                      # Schritt 2: Warten bis PV unter Schwelle (kein Timeout – Panel bleibt bis Leistung weg)
+                      - if:
+                          - condition: template
+                            value_template: "{{ pv_einfahren_schwelle | int(0) > 0 }}"
+                        then:
+                          # v1.6.23: PV-Leistung live abfragen. v_pv_gesamt ist ein fester Wert vom
+                          # Auslösen – lag er über der Schwelle, wartete der Schritt bis 23:59 Uhr.
+                          - wait_template: >-
+                              {{ (states(pv_1) | float(0)
+                                  + (states(pv_2) | float(0) if pv_2 != '' else 0)
+                                  + (states(pv_3) | float(0) if pv_3 != '' else 0)
+                                  + (states(pv_4) | float(0) if pv_4 != '' else 0))
+                                 < pv_einfahren_schwelle | float(10) }}
+                            timeout: >-
+                              {{ ((23 - now().hour) * 3600 + (59 - now().minute) * 60 + (59 - now().second)) | int }}
+                            continue_on_timeout: true
+                  # Schritt 3: Auf Wandwinkel einfahren
+                  - if:
+                      - condition: template
+                        value_template: "{{ v_esp32_modus }}"
+                    then:
+                      - service: number.set_value
+                        target:
+                          entity_id: "{{ zielwinkel_entity }}"
+                        data:
+                          value: "{{ wandwinkel | float(7) }}"
+                    else:
+                      - service: cover.close_cover
+                        target:
+                          entity_id: "{{ heber }}"
+                  - variables:
+                      v_log: "Abend – eingefahren (PV: {{ v_pv_gesamt }}W | Sonne: {{ state_attr('sun.sun','elevation') | round(1) }}°)"
+                  - service: logbook.log
+                    data:
+                      name: "{{ system_name }}"
+                      message: "{{ v_log }}"
+                  - service: input_text.set_value
+                    target:
+                      entity_id: "{{ logbuch }}"
+                    data:
+                      value: "{{ v_log }}"
+                  - if:
+                      - condition: template
+                        value_template: "{{ push_warnung and push_ziel != '' }}"
+                    then:
+                      - service: "{{ push_ziel }}"
+                        data:
+                          message: >-
+                            {% set abend = [
+                              '🌙 Feierabend – bis morgen!',
+                              '🛌 Aus für heute, gute Nacht!',
+                              '🍺 Panel schläft – du kannst auch!',
+                              '🌅 Bis zum nächsten Sonnenaufgang!',
+                              '😴 Panel im Tiefschlaf',
+                              '🌞 Die Sonne kommt wieder, versprochen!',
+                              '⚡ Energie gespart – Bett ist auch eine Option!',
+                              '🦇 Batman würde jetzt auch einfahren!',
+                              '🧙 Gandalf sagt: Du sollst nicht tracken!',
+                              '🚀 Houston, wir fahren ein!',
+                              '🎬 Das war alles für heute – Abspann läuft!',
+                              '🍕 Panel macht Pause – Pizza-Zeit!',
+                              '🌍 Die Erde dreht sich weiter – wir nicht mehr!',
+                              '☕ Morgen früh wieder da – mit Kaffee!',
+                              '🎸 Stairway to Heaven – aber Panel fährt runter!',
+                              '🤖 Skynet schläft auch manchmal!',
+                              '🧲 May the Watt be with you – bis morgen!',
+                              '🦁 Simba, heute ist der Sonnenkreislauf vollbracht!',
+                              '🎭 Vorhang zu – Panel verbeugt sich!',
+                              '🏖️ Panel macht Feierabend – wo ist der Sonnenschirm?'
+                            ] %}
+                            {{ system_name }}: {{ abend[now().day % abend | length] }}
+                          title: "Solar Tracker – Abend"
+
+          - conditions:
+              - condition: template
+                value_template: "{{ v_prio | int == 7 and v_lux_ok and v_bewegung_noetig }}"
+            sequence: *tracking_fahrt

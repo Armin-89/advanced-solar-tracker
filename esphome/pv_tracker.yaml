@@ -1,0 +1,550 @@
+# ═══════════════════════════════════════════════════════════
+#  PV Tracker – ESPHome | Version v1.7.0 | Armin Müller
+#  Zeichnung: PV-TRK-E-001 (Verdrahtungsplan Blatt 1/2)
+#
+#  ── ANSCHLUSSBELEGUNG ESP32-C3 SuperMini (-A2) ────────────
+#   GPIO4  → Relais IN1   AUF Antrieb 1    SuperMini LINKS, 4. Pin v.o.
+#   GPIO5  → Relais IN2   AB  Antrieb 1    SuperMini RECHTS, 1. Pin v.o.
+#   GPIO6  → Relais IN3   AUF Antrieb 2    SuperMini RECHTS, 2. Pin v.o.
+#   GPIO7  → Relais IN4   AB  Antrieb 2    SuperMini RECHTS, 3. Pin v.o.
+#   5V     → Relais VCC   (+5V Logikschiene)
+#   GND    → Relais GND   (0V Logikschiene)
+#
+#  ── SPANNUNGSKETTE ────────────────────────────────────────
+#   230V~ → -G1 Netzteil 12V DC
+#            ├─ direkt: Leistungskreis Motoren (über Relaiskontakte)
+#            └─ -A1 Stepdown, eingestellt auf 5,0V
+#                 └─ ESP32-C3 + Relais-VCC
+#
+#  ── KONTAKTSEITE RELAIS (Drehrichtungsumkehr) ─────────────
+#   K1: COM → Motor 1 rot     | NO → +12V | NC → 0V
+#   K2: COM → Motor 1 schwarz | NO → +12V | NC → 0V
+#   K3/K4 analog für Motor 2
+#   Leitung W3: 2 x 1,5 mm²
+#
+#  ── WINKELRÜCKMELDUNG (separates Gerät) ───────────────────
+#   ESP "winkelmesser" mit MPU6050, I²C SDA=GPIO8 SCL=GPIO9
+#   Entity: sensor.solar_tracker_sensor_pv_neigungswinkel
+#   Fällt dieser aus → Notlauf zeitgesteuert (siehe v1.7.0)
+#
+#  ── ÄNDERUNGEN ────────────────────────────────────────────
+#  v1.7.0: NOTLAUF bei Sensorausfall (zeitgesteuert statt Abbruch)
+#          - Referenzfahrt an die Wand, dann berechnete Fahrzeit
+#          - Volllauf-Zeit wird bei Kalibrierung gemessen (statt fix 60s)
+#          - Kalibrierung fährt bis Winkel stabil, nicht mehr blind
+#          - Sensor-Überwachung erkennt auch eingefrorenen Sensor (>30s)
+#          - Diagnose: Winkelsensor OK, Position unsicher, Volllauf-Zeit
+#  v1.6.1: Minimalwinkel 7° → 3°, Maximalwinkel 61° → 62°
+#  v1.6.0: Synchron-Delay bidirektional (-2000…+2000 ms)
+#          > 0 = Antrieb 1 zuerst | < 0 = Antrieb 2 zuerst | 0 = gleichzeitig
+# ═══════════════════════════════════════════════════════════
+
+substitutions:
+  device_name: pv-tracker
+  friendly_name: PV Tracker
+
+esphome:
+  name: ${device_name}
+  friendly_name: ${friendly_name}
+  on_boot:
+    priority: -100
+    then:
+      - lambda: 'id(sensor_letzte_ms) = millis();'
+
+esp32:
+  board: esp32-c3-devkitm-1
+  framework:
+    type: arduino
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+    ssid: PV-Tracker Fallback
+    password: !secret hotspot_password
+captive_portal:
+
+api:
+  encryption:
+    key: !secret api_key_pv_heber
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+logger:
+  level: INFO
+
+globals:
+  - id: winkel_min
+    type: float
+    restore_value: yes
+    initial_value: '3.0'
+  - id: winkel_max
+    type: float
+    restore_value: yes
+    initial_value: '62.0'
+  - id: fahrzeit_voll
+    type: float
+    restore_value: yes
+    initial_value: '60.0'
+  - id: kalib_laeuft
+    type: bool
+    restore_value: no
+    initial_value: 'false'
+  - id: sensor_letzte_ms
+    type: uint32_t
+    restore_value: no
+    initial_value: '0'
+  - id: letzter_winkel
+    type: float
+    restore_value: no
+    initial_value: '-999.0'
+  - id: winkel_stabil_seit
+    type: uint32_t
+    restore_value: no
+    initial_value: '0'
+  - id: notlauf_ms
+    type: float
+    restore_value: no
+    initial_value: '0.0'
+  - id: pos_unsicher
+    type: bool
+    restore_value: yes
+    initial_value: 'false'
+
+sensor:
+  - platform: homeassistant
+    id: ist_winkel
+    entity_id: sensor.solar_tracker_sensor_pv_neigungswinkel
+    internal: true
+    on_value:
+      then:
+        - lambda: |-
+            id(sensor_letzte_ms) = millis();
+            if (fabs(x - id(letzter_winkel)) > 0.3f) {
+              id(letzter_winkel) = x;
+              id(winkel_stabil_seit) = millis();
+            }
+        - cover.template.publish:
+            id: pv_cover
+            position: !lambda |-
+              float spanne = id(winkel_max) - id(winkel_min);
+              if (spanne < 5.0f) return 0.0f;
+              float pos = (x - id(winkel_min)) / spanne;
+              return max(0.0f, min(1.0f, pos));
+
+  - platform: template
+    name: "Volllauf-Zeit"
+    id: fahrzeit_anzeige
+    unit_of_measurement: "s"
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    update_interval: 60s
+    lambda: 'return id(fahrzeit_voll);'
+
+binary_sensor:
+  - platform: template
+    name: "Winkelsensor OK"
+    id: sensor_ok
+    device_class: connectivity
+    entity_category: diagnostic
+    lambda: |-
+      return !isnan(id(ist_winkel).state) &&
+             (millis() - id(sensor_letzte_ms) < 30000);
+
+  - platform: template
+    name: "Position unsicher"
+    device_class: problem
+    entity_category: diagnostic
+    lambda: 'return id(pos_unsicher);'
+
+number:
+  - platform: template
+    name: "Zielwinkel"
+    id: zielwinkel
+    min_value: 3
+    max_value: 62
+    step: 0.5
+    initial_value: 3
+    unit_of_measurement: "°"
+    optimistic: true
+    restore_value: true
+    icon: mdi:angle-acute
+    on_value:
+      then:
+        - if:
+            condition:
+              lambda: 'return !id(kalib_laeuft);'
+            then:
+              - script.execute: fahre_zu_zielwinkel
+
+  - platform: template
+    name: "Synchron-Delay Antrieb 2"
+    id: sync_delay
+    min_value: -2000
+    max_value: 2000
+    step: 50
+    initial_value: 250
+    unit_of_measurement: "ms"
+    optimistic: true
+    restore_value: true
+    icon: mdi:timer-outline
+
+  - platform: template
+    name: "Stopp-Hysterese"
+    id: hysterese
+    min_value: 0
+    max_value: 3
+    step: 0.5
+    initial_value: 0.5
+    unit_of_measurement: "°"
+    optimistic: true
+    restore_value: true
+    icon: mdi:target
+
+switch:
+  - platform: gpio
+    name: "Relais AUF 1"
+    id: relay_auf_1
+    pin: GPIO4
+    restore_mode: ALWAYS_OFF
+    internal: true
+    interlock: [relay_ab_1]
+    interlock_wait_time: 200ms
+
+  - platform: gpio
+    name: "Relais AB 1"
+    id: relay_ab_1
+    pin: GPIO5
+    restore_mode: ALWAYS_OFF
+    internal: true
+    interlock: [relay_auf_1]
+    interlock_wait_time: 200ms
+
+  - platform: gpio
+    name: "Relais AUF 2"
+    id: relay_auf_2
+    pin: GPIO6
+    restore_mode: ALWAYS_OFF
+    internal: true
+    interlock: [relay_ab_2]
+    interlock_wait_time: 200ms
+
+  - platform: gpio
+    name: "Relais AB 2"
+    id: relay_ab_2
+    pin: GPIO7
+    restore_mode: ALWAYS_OFF
+    internal: true
+    interlock: [relay_auf_2]
+    interlock_wait_time: 200ms
+
+  - platform: template
+    name: "Notlauf erlauben"
+    id: notlauf_erlaubt
+    icon: mdi:lifebuoy
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    entity_category: config
+
+  - platform: template
+    name: "Beide AUF"
+    id: beide_auf
+    icon: mdi:arrow-up-bold
+    turn_on_action:
+      - script.stop: fahre_zu_zielwinkel
+      - switch.turn_off: beide_ab
+      - if:
+          condition:
+            lambda: 'return id(sync_delay).state >= 0;'
+          then:
+            - switch.turn_on: relay_auf_1
+            - delay: !lambda "return (uint32_t) id(sync_delay).state;"
+            - switch.turn_on: relay_auf_2
+          else:
+            - switch.turn_on: relay_auf_2
+            - delay: !lambda "return (uint32_t) (-id(sync_delay).state);"
+            - switch.turn_on: relay_auf_1
+    turn_off_action:
+      - switch.turn_off: relay_auf_1
+      - switch.turn_off: relay_auf_2
+
+  - platform: template
+    name: "Beide AB"
+    id: beide_ab
+    icon: mdi:arrow-down-bold
+    turn_on_action:
+      - script.stop: fahre_zu_zielwinkel
+      - switch.turn_off: beide_auf
+      - if:
+          condition:
+            lambda: 'return id(sync_delay).state >= 0;'
+          then:
+            - switch.turn_on: relay_ab_1
+            - delay: !lambda "return (uint32_t) id(sync_delay).state;"
+            - switch.turn_on: relay_ab_2
+          else:
+            - switch.turn_on: relay_ab_2
+            - delay: !lambda "return (uint32_t) (-id(sync_delay).state);"
+            - switch.turn_on: relay_ab_1
+    turn_off_action:
+      - switch.turn_off: relay_ab_1
+      - switch.turn_off: relay_ab_2
+
+script:
+  - id: kalibrierung
+    mode: single
+    then:
+      - lambda: |-
+          id(kalib_laeuft) = true;
+          ESP_LOGI("kalib", "Kalibrierung gestartet...");
+      - script.stop: fahre_zu_zielwinkel
+      - switch.turn_off: relay_auf_1
+      - switch.turn_off: relay_auf_2
+      - switch.turn_off: relay_ab_1
+      - switch.turn_off: relay_ab_2
+      - delay: 300ms
+      - if:
+          condition:
+            lambda: 'return isnan(id(ist_winkel).state);'
+          then:
+            - lambda: |-
+                id(kalib_laeuft) = false;
+                ESP_LOGW("kalib", "ABBRUCH – Winkelsensor nicht verfuegbar!");
+            - script.stop: kalibrierung
+      - lambda: 'id(winkel_stabil_seit) = millis();'
+      - if:
+          condition:
+            lambda: 'return id(sync_delay).state >= 0;'
+          then:
+            - switch.turn_on: relay_ab_1
+            - delay: !lambda "return (uint32_t) id(sync_delay).state;"
+            - switch.turn_on: relay_ab_2
+          else:
+            - switch.turn_on: relay_ab_2
+            - delay: !lambda "return (uint32_t) (-id(sync_delay).state);"
+            - switch.turn_on: relay_ab_1
+      - delay: 3s
+      - wait_until:
+          condition:
+            lambda: 'return (millis() - id(winkel_stabil_seit)) > 4000;'
+          timeout: 90s
+      - switch.turn_off: relay_ab_1
+      - switch.turn_off: relay_ab_2
+      - delay: 3s
+      - lambda: |-
+          id(winkel_min) = id(ist_winkel).state;
+          ESP_LOGI("kalib", "Min-Endlage: %.1f Grad", id(winkel_min));
+      - lambda: |-
+          id(winkel_stabil_seit) = millis();
+          id(notlauf_ms) = (float) millis();
+      - if:
+          condition:
+            lambda: 'return id(sync_delay).state >= 0;'
+          then:
+            - switch.turn_on: relay_auf_1
+            - delay: !lambda "return (uint32_t) id(sync_delay).state;"
+            - switch.turn_on: relay_auf_2
+          else:
+            - switch.turn_on: relay_auf_2
+            - delay: !lambda "return (uint32_t) (-id(sync_delay).state);"
+            - switch.turn_on: relay_auf_1
+      - delay: 3s
+      - wait_until:
+          condition:
+            lambda: 'return (millis() - id(winkel_stabil_seit)) > 4000;'
+          timeout: 90s
+      - switch.turn_off: relay_auf_1
+      - switch.turn_off: relay_auf_2
+      - lambda: |-
+          float dauer = ((float) millis() - id(notlauf_ms) - 4000.0f) / 1000.0f;
+          if (dauer > 5.0f && dauer < 120.0f) id(fahrzeit_voll) = dauer;
+          ESP_LOGI("kalib", "Volllauf-Zeit gemessen: %.1f s", id(fahrzeit_voll));
+      - delay: 3s
+      - lambda: |-
+          id(winkel_max) = id(ist_winkel).state;
+          id(pos_unsicher) = false;
+          id(kalib_laeuft) = false;
+          ESP_LOGI("kalib", "Fertig! Min=%.1f Max=%.1f Fahrzeit=%.1fs",
+                   id(winkel_min), id(winkel_max), id(fahrzeit_voll));
+
+  # ── NOTLAUF: zeitgesteuert, ohne Winkelsensor ──
+  - id: notlauf_fahre_zu
+    mode: single
+    parameters:
+      ziel: float
+    then:
+      - lambda: |-
+          ESP_LOGW("notlauf", "NOTLAUF aktiv – Ziel %.1f Grad, zeitgesteuert", ziel);
+          id(pos_unsicher) = true;
+      - switch.turn_off: relay_auf_1
+      - switch.turn_off: relay_auf_2
+      - delay: 300ms
+      # Schritt 1: Referenzfahrt an die Wand (+20% Sicherheitszugabe)
+      - if:
+          condition:
+            lambda: 'return id(sync_delay).state >= 0;'
+          then:
+            - switch.turn_on: relay_ab_1
+            - delay: !lambda "return (uint32_t) id(sync_delay).state;"
+            - switch.turn_on: relay_ab_2
+          else:
+            - switch.turn_on: relay_ab_2
+            - delay: !lambda "return (uint32_t) (-id(sync_delay).state);"
+            - switch.turn_on: relay_ab_1
+      - delay: !lambda "return (uint32_t) (id(fahrzeit_voll) * 1200.0f);"
+      - switch.turn_off: relay_ab_1
+      - switch.turn_off: relay_ab_2
+      - delay: 3s
+      # Schritt 2: berechnete Fahrzeit nach oben
+      - lambda: |-
+          float spanne = id(winkel_max) - id(winkel_min);
+          float anteil = (spanne < 5.0f) ? 0.0f : (ziel - id(winkel_min)) / spanne;
+          if (anteil < 0.0f) anteil = 0.0f;
+          if (anteil > 1.0f) anteil = 1.0f;
+          id(notlauf_ms) = anteil * id(fahrzeit_voll) * 1000.0f;
+          ESP_LOGW("notlauf", "Fahre %.1f s nach oben (%.0f%%)",
+                   id(notlauf_ms) / 1000.0f, anteil * 100.0f);
+      # FIX v1.7.0: - if: war fälschlich innerhalb des lambda-Blocks
+      - if:
+          condition:
+            lambda: 'return id(notlauf_ms) > 700.0f;'
+          then:
+            - if:
+                condition:
+                  lambda: 'return id(sync_delay).state >= 0;'
+                then:
+                  - switch.turn_on: relay_auf_1
+                  - delay: !lambda "return (uint32_t) id(sync_delay).state;"
+                  - switch.turn_on: relay_auf_2
+                else:
+                  - switch.turn_on: relay_auf_2
+                  - delay: !lambda "return (uint32_t) (-id(sync_delay).state);"
+                  - switch.turn_on: relay_auf_1
+            - delay: !lambda "return (uint32_t) id(notlauf_ms);"
+            - switch.turn_off: relay_auf_1
+            - switch.turn_off: relay_auf_2
+      - lambda: 'ESP_LOGW("notlauf", "Notlauf beendet.");'
+
+  # ── Normale Fahrt gegen den Winkelsensor ──
+  - id: fahre_zu_zielwinkel
+    mode: restart
+    then:
+      - if:
+          condition:
+            lambda: |-
+              return isnan(id(ist_winkel).state) ||
+                     (millis() - id(sensor_letzte_ms) > 30000);
+          then:
+            - if:
+                condition:
+                  lambda: 'return id(notlauf_erlaubt).state;'
+                then:
+                  - script.execute:
+                      id: notlauf_fahre_zu
+                      ziel: !lambda 'return id(zielwinkel).state;'
+                else:
+                  - lambda: 'ESP_LOGW("tracker", "Sensor weg, Notlauf gesperrt – Abbruch!");'
+            - script.stop: fahre_zu_zielwinkel
+      - lambda: |-
+          ESP_LOGI("tracker", "Fahre: Ist=%.1f Ziel=%.1f Hyst=%.1f Sync=%.0fms",
+                   id(ist_winkel).state, id(zielwinkel).state,
+                   id(hysterese).state, id(sync_delay).state);
+      # ── AUF ──
+      - if:
+          condition:
+            lambda: 'return id(ist_winkel).state < (id(zielwinkel).state - id(hysterese).state);'
+          then:
+            - if:
+                condition:
+                  lambda: 'return id(sync_delay).state >= 0;'
+                then:
+                  - switch.turn_on: relay_auf_1
+                  - delay: !lambda "return (uint32_t) id(sync_delay).state;"
+                  - switch.turn_on: relay_auf_2
+                else:
+                  - switch.turn_on: relay_auf_2
+                  - delay: !lambda "return (uint32_t) (-id(sync_delay).state);"
+                  - switch.turn_on: relay_auf_1
+            - wait_until:
+                condition:
+                  lambda: 'return id(ist_winkel).state >= (id(zielwinkel).state - id(hysterese).state);'
+                timeout: 90s
+            - switch.turn_off: relay_auf_1
+            - switch.turn_off: relay_auf_2
+            - lambda: |-
+                id(pos_unsicher) = false;
+                ESP_LOGI("tracker", "STOP AUF bei %.1f Grad", id(ist_winkel).state);
+      # ── AB ──
+      - if:
+          condition:
+            lambda: 'return id(ist_winkel).state > (id(zielwinkel).state + id(hysterese).state);'
+          then:
+            - if:
+                condition:
+                  lambda: 'return id(sync_delay).state >= 0;'
+                then:
+                  - switch.turn_on: relay_ab_1
+                  - delay: !lambda "return (uint32_t) id(sync_delay).state;"
+                  - switch.turn_on: relay_ab_2
+                else:
+                  - switch.turn_on: relay_ab_2
+                  - delay: !lambda "return (uint32_t) (-id(sync_delay).state);"
+                  - switch.turn_on: relay_ab_1
+            - wait_until:
+                condition:
+                  lambda: 'return id(ist_winkel).state <= (id(zielwinkel).state + id(hysterese).state);'
+                timeout: 90s
+            - switch.turn_off: relay_ab_1
+            - switch.turn_off: relay_ab_2
+            - lambda: |-
+                id(pos_unsicher) = false;
+                ESP_LOGI("tracker", "STOP AB bei %.1f Grad", id(ist_winkel).state);
+
+cover:
+  - platform: template
+    name: "PV Panel Neigung"
+    id: pv_cover
+    device_class: blind
+    optimistic: false
+    open_action:
+      - number.set:
+          id: zielwinkel
+          value: 62
+    close_action:
+      - number.set:
+          id: zielwinkel
+          value: 3
+    stop_action:
+      - script.stop: fahre_zu_zielwinkel
+      - script.stop: notlauf_fahre_zu
+      - switch.turn_off: relay_auf_1
+      - switch.turn_off: relay_ab_1
+      - switch.turn_off: relay_auf_2
+      - switch.turn_off: relay_ab_2
+    position_action:
+      - number.set:
+          id: zielwinkel
+          value: !lambda 'return id(winkel_min) + (pos * (id(winkel_max) - id(winkel_min)));'
+
+button:
+  - platform: template
+    name: "Endlagen kalibrieren"
+    icon: mdi:cog-refresh
+    on_press:
+      then:
+        - script.execute: kalibrierung
+
+  - platform: template
+    name: "Kalibrierung zurücksetzen"
+    icon: mdi:restore
+    on_press:
+      then:
+        - lambda: |-
+            id(winkel_min) = 3.0f;
+            id(winkel_max) = 62.0f;
+            id(fahrzeit_voll) = 60.0f;
+            id(kalib_laeuft) = false;
+            id(pos_unsicher) = false;
+            ESP_LOGI("kalib", "Reset: Min=3.0 Max=62.0 Fahrzeit=60s");
