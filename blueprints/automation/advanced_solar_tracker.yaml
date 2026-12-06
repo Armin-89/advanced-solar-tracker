@@ -2616,6 +2616,31 @@ action:
               - condition: template
                 value_template: "{{ v_prio | int == 2 and not v_bereits_eingefahren }}"
             sequence:
+              # v1.6.24: Live-Prüfung vor dem Regen-Block. Bei mode: queued rechnet HA die
+              # Variablen schon beim AUSLÖSEN aus. Sonnen-Trigger, die während der Wartezeit
+              # in der Warteschlange landen, tragen deshalb noch "Regen" (v_prio 2) mit sich
+              # und starteten nach dem ersten Durchlauf den Regen-Block erneut: wieder Push,
+              # wieder Wartezeit. Aus EINER Nass-Phase wurden so mehrere Meldungs-Zyklen.
+              # Jetzt läuft der Block nur, wenn JETZT noch bestätigter Regen anliegt und das
+              # Panel noch nicht unten ist – sonst endet der Lauf still.
+              - condition: template
+                value_template: >-
+                  {% if regensensor != "" and states(regensensor) not in ['unknown', 'unavailable'] %}
+                    {% set regen_jetzt = (is_state(regensensor, 'on') or
+                         states(regensensor) | lower in ['nass', 'wet', 'rain', 'raining'])
+                       and (states(wetterdienst) in ['rainy', 'pouring', 'snowy-rainy', 'lightning-rainy', 'hail']
+                            or (now() - states[regensensor].last_changed).total_seconds()
+                               >= regen_bestaetigung | int(0) * 60) %}
+                  {% else %}
+                    {% set regen_jetzt = states(wetterdienst) in ['rainy', 'pouring', 'snowy-rainy', 'lightning-rainy', 'hail'] %}
+                  {% endif %}
+                  {% if zielwinkel_entity != '' and ist_winkel_sensor != '' and
+                        states(ist_winkel_sensor) not in ['unknown','unavailable','none'] %}
+                    {% set unten = (states(ist_winkel_sensor) | float(99) - wandwinkel | float(7)) | abs <= (drift_toleranz | float(3)) %}
+                  {% else %}
+                    {% set unten = state_attr(heber, 'current_position') | int(0) <= 2 %}
+                  {% endif %}
+                  {{ regen_jetzt and not unten }}
               - variables:
                   v_log: >-
                     Regen erkannt –
