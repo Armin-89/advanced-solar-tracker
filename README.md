@@ -8,7 +8,7 @@ Einachsige Sonnennachführung für wandmontierte PV-Module: Ein Home-Assistant-B
 
 | Teil | Version | Ordner |
 |---|---|---|
-| HA-Blueprint „Advanced Solar Tracker" | v1.6.23 | [`blueprints/automation/`](blueprints/automation/) |
+| HA-Blueprint „Advanced Solar Tracker" | v1.6.24 | [`blueprints/automation/`](blueprints/automation/) |
 | ESPHome PV Tracker (Relais-ESP) | v1.7.0 | [`esphome/`](esphome/) |
 | ESPHome Winkelmesser (MPU6050) | v1.1.0 | [`esphome/`](esphome/) |
 | Dashboard-Kachel (button-card) | – | [`dashboard/`](dashboard/) |

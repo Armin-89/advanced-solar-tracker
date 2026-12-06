@@ -4,6 +4,14 @@
 
 ---
 
+## v1.6.24 – 2026-12-06
+- Neu: Regen-Bestätigung (Standard 3 Minuten, Abschnitt Regen-Management). Der Regensensor zählt erst als Regen, wenn er so lange durchgehend nass ist oder der Wetterdienst gleichzeitig Regen meldet. Anlass: Bei Tauwetter tropfte Schmelzwasser auf den Regensensor und löste mehrmals am Morgen Regen-Push, Wartezeit und Ein-/Ausfahren aus
+- Push, Regen-Wartezeit und Einfahren nur noch bei bestätigtem Regen. Kein „Wetter OK“-Push mehr, wenn der Sensor kürzer als die Bestätigungszeit nass war
+- Die gleiche Bestätigung gilt für die 2. Regenprüfung nach der Wartezeit, die stille Wiederaufnahme, den Sicherheitsabbruch der Kalibrierung und die Regen-Sperre der Nullung
+- 0 Minuten = Verhalten wie bis v1.6.23
+- Fix: Mehrfach-Meldungen aus EINER Nass-Phase. Bei `mode: queued` rechnet HA die Variablen schon beim Auslösen aus. Sonnen-Trigger, die während der Regen-Wartezeit warteten, trugen noch „Regen“ mit sich und starteten danach den Regen-Block erneut (wieder Push, wieder 7 Min Wartezeit). Am 06.12. kamen so aus 2 Minuten Nässe zwei Zyklen „Regen erkannt / Regen vorbei“. Der Regen-Block prüft jetzt beim Start live, ob noch bestätigter Regen anliegt und das Panel noch nicht unten ist
+- Getestet in HA Core 2026.2.3 mit simulierten Entitäten: 20 s nass ohne Push und Fahrt, Dauerregen nach 1 Min bestätigt mit Push und Einfahren, Wetterdienst „rainy“ plus Sensor nass sofort bestätigt, Tropfen mit zwei Sonnen-Triggern während der Wartezeit: vorher 3 Meldungs-Zyklen, jetzt einer (bei Bestätigung 0) bzw. keiner (Standard 3 Min)
+
 ## v1.6.23 – 2026-11-14
 - Neu: Adaptiver Parkwinkel (Standard AN). Der Parkwinkel wird nur genutzt, wenn die Sonne abends bei der Referenz-Sonnenhöhe (Standard 5°) hinter die Panelebene wandert (Hinterlauf-Grenze, Standard 90°). Sonst folgt das Panel dem Sonnenverlauf normal bis zum Wandwinkel. Berechnet aus Datum und Standort (zone.home), passt sich also den Jahreszeiten an
 - Neu: Ratsche beim weichen Abend-Absenken – das Panel fährt abends nur noch nach unten, kein Pendeln mehr
