@@ -1,90 +1,94 @@
-# ☀️ Advanced Solar Tracker für Home Assistant
+# ☀️ Advanced Solar Tracker for Home Assistant
 
-Einachsige Sonnennachführung für wandmontierte PV-Module: Ein Home-Assistant-Blueprint berechnet den optimalen Neigungswinkel aus dem Sonnenstand, ein ESP32 mit Relaismodul fährt zwei 12-V-Linearantriebe, ein zweiter ESP32 mit MPU6050 misst den echten Winkel am Panel.
+🇬🇧 **English** · 🇩🇪 [Deutsch](README.de.md)
 
-[![Spendier mir einen Kaffee](https://img.shields.io/badge/☕_Kaffee_spendieren-PayPal-00457C?logo=paypal&logoColor=white)](https://www.paypal.me/Armin984)
+Single-axis sun tracking for wall-mounted PV panels: a Home Assistant blueprint calculates the optimal tilt angle from the sun's position, an ESP32 with a relay module drives two 12 V linear actuators, and a second ESP32 with an MPU6050 measures the real angle at the panel.
 
-[![Blueprint importieren](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/create-link/?redirect=blueprint_import&blueprint_url=https%3A%2F%2Fgithub.com%2FArmin-89%2Fadvanced-solar-tracker%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fadvanced_solar_tracker.yaml)
+[![Buy me a coffee](https://img.shields.io/badge/☕_Buy_me_a_coffee-PayPal-00457C?logo=paypal&logoColor=white)](https://www.paypal.me/Armin984)
 
-| Teil | Version | Ordner |
+[![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/create-link/?redirect=blueprint_import&blueprint_url=https%3A%2F%2Fgithub.com%2FArmin-89%2Fadvanced-solar-tracker%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fadvanced_solar_tracker.yaml)
+
+| Part | Version | Folder |
 |---|---|---|
-| HA-Blueprint „Advanced Solar Tracker" | v1.6.24 | [`blueprints/automation/`](blueprints/automation/) |
-| ESPHome PV Tracker (Relais-ESP) | v1.7.0 | [`esphome/`](esphome/) |
-| ESPHome Winkelmesser (MPU6050) | v1.1.0 | [`esphome/`](esphome/) |
-| Dashboard-Kachel (button-card) | – | [`dashboard/`](dashboard/) |
+| HA blueprint "Advanced Solar Tracker" | v1.6.24 | [`blueprints/automation/`](blueprints/automation/) |
+| ESPHome PV Tracker (relay ESP) | v1.7.0 | [`esphome/`](esphome/) |
+| ESPHome angle sensor "Winkelmesser" (MPU6050) | v1.1.0 | [`esphome/`](esphome/) |
+| Dashboard tile (button-card) | – | [`dashboard/`](dashboard/) |
+
+> 🗣️ **Language note:** The blueprint's input fields, push notifications, logbook entries and the CHANGELOG are in German. This README explains everything you need to set it up; a browser translator helps with the in-app texts.
 
 ---
 
-## 🔧 Funktionen
+## 🔧 Features
 
-- **Sonnen-Tracking** über `sun.sun` mit der Formel für eine horizontale Kippachse an der Wand: `atan(tan(Elevation) · cos(Azimut-Differenz))`
-- **Zwei Betriebsarten:** ESP32-Grad-Modus (Zielwinkel in Grad an den ESP, der selbst gegen den Winkelsensor regelt) oder klassischer Cover-%-Modus mit Ankerpunkt-Tabelle
-- **Prioritätssystem 0–7:** Unwetter, Wind, Regen (mit Regenreinigung), Frost, Automatik aus, Abend, Tracking
-- **Morgen-Nullung** an die Wand, bei Frost/Regen/Sturm verschoben und automatisch nachgeholt
-- **Parkwinkel** und **adaptiver Parkwinkel** (passt sich selbst an die Jahreszeit an)
-- **Weiches Abend-Absenken** (optional) linear zur Restleistung, mit Ratsche gegen Pendeln
-- **Selbstlernende Ankerpunkte** (10°–60°) als Notlauf, falls der Winkelsensor ausfällt
-- **Effizienz-Berechnung** mit POA-Einstrahlung, Bifazial-Bonus und Temperaturkorrektur, Push bei Verschmutzung oder Überhitzung
-- **Relais-Sicherheit:** Zwangsabschaltung, Watchdog, Relais aus bei HA-Neustart
-- Push-Nachrichten und Logbuch (optional)
+- **Sun tracking** via `sun.sun`, using the formula for a horizontal tilt axis on a wall: `atan(tan(elevation) · cos(azimuth difference))`
+- **Two operating modes:** ESP32 degree mode (target angle in degrees is sent to the ESP, which regulates against the angle sensor itself) or classic cover % mode with an anchor point table
+- **Priority system 0–7:** severe weather, wind, rain (with rain cleaning), frost, automation off, evening, tracking
+- **Morning zeroing** back to the wall, postponed during frost/rain/storm and caught up automatically
+- **Park angle** and **adaptive park angle** (adjusts itself to the season)
+- **Smooth evening lowering** (optional), linear to the remaining PV power, with a ratchet against oscillation
+- **Self-learning anchor points** (10°–60°) as a fallback if the angle sensor fails
+- **Efficiency calculation** with POA irradiance, bifacial bonus and temperature correction; push notification on soiling or overheating
+- **Relay safety:** forced shutdown, watchdog, relays off on HA restart
+- Push notifications and logbook (optional)
 
-Alle Details stehen in der Beschreibung des Blueprints in Home Assistant und im [CHANGELOG](CHANGELOG.md).
+Full details are in the blueprint description inside Home Assistant and in the [CHANGELOG](CHANGELOG.md) (German).
 
 ---
 
-## 🛠️ Hardware (Referenzaufbau)
+## 🛠️ Hardware (reference build)
 
-| Bauteil | Details |
+| Component | Details |
 |---|---|
-| PV-Module | 3× bifazial 440 Wp (1,722 × 1,134 m), Wandmontage, eine Kippachse |
-| Winkelbereich | mechanisch 3° (Wand) bis 62° |
-| Antriebe | 2× 12-V-Linearantrieb auf derselben Achse, Gasdruckfeder zur Entlastung |
-| Steuer-ESP | ESP32-C3 SuperMini + 4-Kanal-Relaismodul mit Optokoppler (GPIO4/5 = Antrieb 1 AUF/AB, GPIO6/7 = Antrieb 2 AUF/AB, Interlock 200 ms) |
-| Winkelmesser | eigener ESP32-C3 am Panel mit MPU6050 (I²C GPIO8/9, Status-LED GPIO10) |
-| Versorgung | 12-V-Netzteil (mind. 10 A empfohlen) + Step-down auf 5 V |
-| Wetter (optional) | Wetterstation mit Sonneneinstrahlung in W/m², Regensensor, Wind, Außentemperatur |
+| PV modules | 3× bifacial 440 Wp (1.722 × 1.134 m), wall-mounted, one tilt axis |
+| Angle range | mechanically 3° (wall) to 62° |
+| Actuators | 2× 12 V linear actuator on the same axis, gas spring for load relief |
+| Control ESP | ESP32-C3 SuperMini + 4-channel relay module with optocoupler (GPIO4/5 = actuator 1 UP/DOWN, GPIO6/7 = actuator 2 UP/DOWN, 200 ms interlock) |
+| Angle sensor | separate ESP32-C3 on the panel with MPU6050 (I²C GPIO8/9, status LED GPIO10) |
+| Power supply | 12 V PSU (at least 10 A recommended) + step-down converter to 5 V |
+| Weather (optional) | weather station with solar irradiance in W/m², rain sensor, wind, outdoor temperature |
 
-> ⚠️ Netzspannung und bewegte Mechanik: Aufbau auf eigene Gefahr. Endlagen mechanisch absichern, PV-Module nie verwinden.
+> ⚠️ Mains voltage and moving mechanics: build at your own risk. Secure the end positions mechanically and never twist the PV modules.
 
 ---
 
 ## 📦 Installation
 
-### 1. Helfer in Home Assistant anlegen
-*Einstellungen → Geräte & Dienste → Helfer*
+### 1. Create helpers in Home Assistant
+*Settings → Devices & services → Helpers*
 
-- `input_boolean.nullung_ausstehend` (Pflicht)
-- ein `input_text` für das Logbuch (max. 255 Zeichen)
-- ein `input_boolean` oder `switch` für „Automatik ein/aus"
-- optional sechs `input_number` als Ankerpunkte 10°…60° (0–100, Schritt 1, Einheit %)
+- `input_boolean.nullung_ausstehend` ("zeroing pending", required, keep this exact entity ID)
+- an `input_text` for the logbook (max. 255 characters)
+- an `input_boolean` or `switch` for "automation on/off"
+- optionally six `input_number` helpers as anchor points 10°…60° (0–100, step 1, unit %)
 
-Wichtig: Der Standort kommt aus `zone.home`. Breiten- und Längengrad in HA müssen also stimmen.
+Important: the location is taken from `zone.home`, so latitude and longitude in HA must be correct.
 
-### 2. Blueprint importieren
-Auf den Button oben klicken, oder in HA unter *Einstellungen → Automationen & Szenen → Blueprints → Blueprint importieren* diese Adresse einfügen:
+### 2. Import the blueprint
+Click the button above, or in HA go to *Settings → Automations & scenes → Blueprints → Import blueprint* and paste this URL:
 
 ```
 https://github.com/Armin-89/advanced-solar-tracker/blob/main/blueprints/automation/advanced_solar_tracker.yaml
 ```
 
-Danach daraus eine Automation erstellen und die Felder ausfüllen. Dezimalzahlen mit **Punkt** eingeben.
+Then create an automation from it and fill in the fields. Enter decimal numbers with a **dot**.
 
-### 3. ESPHome-Geräte flashen
-1. `esphome/secrets.yaml.example` nach `secrets.yaml` kopieren und eigene WLAN-Daten, API-Schlüssel und OTA-Passwörter eintragen.
-2. `pv_tracker.yaml` und `winkelmesser.yaml` im ESPHome-Dashboard anlegen und flashen.
-3. Endlagen und Volllaufzeit am PV Tracker kalibrieren.
+### 3. Flash the ESPHome devices
+1. Copy `esphome/secrets.yaml.example` to `secrets.yaml` and enter your own Wi-Fi credentials, API keys and OTA passwords.
+2. Add `pv_tracker.yaml` and `winkelmesser.yaml` in the ESPHome dashboard and flash them.
+3. Calibrate the end positions and full travel time on the PV Tracker.
 
-### 4. Dashboard-Kachel (optional)
-Benötigt [button-card](https://github.com/custom-cards/button-card) aus HACS. Inhalt von [`dashboard/tracker-kachel.yaml`](dashboard/tracker-kachel.yaml) als manuelle Karte einfügen und Entitäten anpassen.
-
----
-
-## ☕ Unterstützen
-
-Dir gefällt das Projekt und es spart dir Strom? Über einen Kaffee freue ich mich: [paypal.me/Armin984](https://www.paypal.me/Armin984). Freiwillig, das Projekt bleibt kostenlos.
+### 4. Dashboard tile (optional)
+Requires [button-card](https://github.com/custom-cards/button-card) from HACS. Paste the contents of [`dashboard/tracker-kachel.yaml`](dashboard/tracker-kachel.yaml) as a manual card and adjust the entities.
 
 ---
 
-## 📄 Lizenz
+## ☕ Support
 
-[MIT](LICENSE). Entwickelt von Armin-89 mit Unterstützung von Claude (Anthropic).
+Do you like the project and does it save you energy? I'd be happy about a coffee: [paypal.me/Armin984](https://www.paypal.me/Armin984). Completely voluntary, the project stays free.
+
+---
+
+## 📄 License
+
+[MIT](LICENSE). Developed by Armin-89 with support from Claude (Anthropic).

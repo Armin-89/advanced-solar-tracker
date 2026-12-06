@@ -3,6 +3,12 @@ blueprint:
   description: |
     # ☀️ Advanced Solar Tracker v1.6.24
 
+    🇬🇧 *Single-axis sun tracking for wall-mounted PV panels: calculates the
+    optimal tilt angle from sun.sun and drives linear actuators via ESP32/relays,
+    with weather protection (storm, wind, rain, frost), morning zeroing, park angle
+    and relay safety. The settings below are in German; an English guide is in the
+    README: https://github.com/Armin-89/advanced-solar-tracker*
+
     **Autoren:** Armin Müller & Claude
 
     ---
