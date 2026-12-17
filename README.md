@@ -10,7 +10,7 @@ Single-axis sun tracking for wall-mounted PV panels: a Home Assistant blueprint 
 
 | Part | Version | Folder |
 |---|---|---|
-| HA blueprint "Advanced Solar Tracker" | v1.6.24 | [`blueprints/automation/`](blueprints/automation/) |
+| HA blueprint "Advanced Solar Tracker" | v1.6.25 | [`blueprints/automation/`](blueprints/automation/) |
 | ESPHome PV Tracker (relay ESP) | v1.7.0 | [`esphome/`](esphome/) |
 | ESPHome angle sensor "Winkelmesser" (MPU6050) | v1.1.0 | [`esphome/`](esphome/) |
 | Dashboard tile (button-card) | – | [`dashboard/`](dashboard/) |
