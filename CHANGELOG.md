@@ -4,6 +4,13 @@
 
 ---
 
+## v1.6.25 – 2026-12-17
+- Neu: Optionaler Regenrate-Sensor (Abschnitt Regen-Management). Gesetzt zählt der Regensensor erst als Regen, wenn zusätzlich die Regenrate über 0 liegt oder der Wetterdienst Regen meldet. Anlass: Am 17.12. kam bei Nebel ein Regenalarm, obwohl 0,0 mm fielen. Der Piezo meldete den ganzen Tag immer wieder „nass“, teils 60 Minuten am Stück. Auswertung der letzten 30 Tage: 33 von 54 Nass-Phasen ohne jede Regenrate. Bei echtem Regen stieg die Rate im Mittel nach etwa 10 Minuten über 0
+- Neuer Trigger: Steigt die Regenrate über 0, während der Sensor nass ist, startet der Regen-Block sofort
+- Geändert: „Wetter OK“-Push beim Trockenwerden des Regensensors nur noch, wenn das Panel wegen Regen eingefahren war (vorher auch nach langen Nass-Phasen ohne Regenfahrt, z. B. 12:24 am 17.12.)
+- Leer gelassen = Verhalten wie v1.6.24. Ist der Sensor nicht verfügbar, wird er ignoriert
+- Getestet in HA Core 2026.2.3 mit simulierten Entitäten: Tropfen 20 s und „Nebel“ 150 s nass ohne Rate ohne Push und Fahrt; echter Regen mit Rate ab 90 s sofort bestätigt, Einfahren nach Wartezeit, danach „Wetter OK“
+
 ## v1.6.24 – 2026-12-06
 - Neu: Regen-Bestätigung (Standard 3 Minuten, Abschnitt Regen-Management). Der Regensensor zählt erst als Regen, wenn er so lange durchgehend nass ist oder der Wetterdienst gleichzeitig Regen meldet. Anlass: Bei Tauwetter tropfte Schmelzwasser auf den Regensensor und löste mehrmals am Morgen Regen-Push, Wartezeit und Ein-/Ausfahren aus
 - Push, Regen-Wartezeit und Einfahren nur noch bei bestätigtem Regen. Kein „Wetter OK“-Push mehr, wenn der Sensor kürzer als die Bestätigungszeit nass war

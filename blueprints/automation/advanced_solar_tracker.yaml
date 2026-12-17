@@ -1,7 +1,7 @@
 blueprint:
-  name: "Advanced Solar Tracker v1.6.24"
+  name: "Advanced Solar Tracker v1.6.25"
   description: |
-    # ☀️ Advanced Solar Tracker v1.6.24
+    # ☀️ Advanced Solar Tracker v1.6.25
 
     🇬🇧 *Single-axis sun tracking for wall-mounted PV panels: calculates the
     optimal tilt angle from sun.sun and drives linear actuators via ESP32/relays,
@@ -134,6 +134,9 @@ blueprint:
     Regen-Bestätigung: Der Regensensor muss einstellbar lange durchgehend nass
     sein (oder der Wetterdienst meldet gleichzeitig Regen). Einzelne Tropfen,
     z. B. Schmelzwasser bei Tauwetter, lösen keinen Push und keine Fahrt aus.
+    Optional Regenrate-Sensor: Dann zählt der Regensensor nur, wenn auch wirklich
+    Regen fällt (Rate > 0). Filtert Nebel und Tau, bei denen ein Piezo stundenlang
+    „nass“ meldet, ohne dass ein Tropfen gemessen wird.
 
     **⚗️ Effizienz & Bifazial**
     POA-basierte Effizienzberechnung (GHI × cos Einfallswinkel).
@@ -259,6 +262,13 @@ blueprint:
               step: 1
               unit_of_measurement: "min"
               mode: slider
+        regenrate_sensor:
+          name: "🌦️ Regenrate-Sensor (optional)"
+          description: "Nur mit Regensensor: Sensor für die Regenrate (mm/h), z. B. sensor.ecowitt_rain_rate_…. Gesetzt = Der Regensensor zählt erst als Regen, wenn zusätzlich die Regenrate über 0 liegt (oder der Wetterdienst Regen meldet). Filtert Nebel, Tau und Raureif, bei denen ein Piezo-Sensor lange „nass“ meldet, ohne dass Regen gemessen wird. Echter Regen wird dadurch einige Minuten später erkannt. Leer = nur Regen-Bestätigung (wie v1.6.24). Ist der Sensor nicht verfügbar, wird er ignoriert."
+          default: ""
+          selector:
+            entity:
+              domain: sensor
 
     section_wind:
       name: "💨 4. Wind-Schutz"
@@ -867,6 +877,7 @@ trigger_variables:
   tv_windlimit:             !input windlimit
   tv_regensensor:           !input regensensor
   tv_regen_bestaetigung:    !input regen_bestaetigung
+  tv_regenrate_sensor:      !input regenrate_sensor
   tv_aussentemperatur:      !input aussentemperatur
   tv_automatik_schalter:    !input automatik_schalter
 
@@ -934,6 +945,7 @@ variables:
   push_stundlicher_status: !input push_stundlicher_status
   regen_wartezeit:        !input regen_wartezeit
   regen_bestaetigung:     !input regen_bestaetigung
+  regenrate_sensor:       !input regenrate_sensor
   zielwinkel_entity:      !input zielwinkel_entity
 
   # Berechnete Variablen
@@ -1242,8 +1254,7 @@ variables:
       {{ (is_state(regensensor, 'on') or
           states(regensensor) | lower in ['nass', 'wet', 'rain', 'raining'])
          and (states(wetterdienst) in ['rainy', 'pouring', 'snowy-rainy', 'lightning-rainy', 'hail']
-              or (now() - states[regensensor].last_changed).total_seconds()
-                 >= regen_bestaetigung | int(0) * 60) }}
+              or ((now() - states[regensensor].last_changed).total_seconds() >= regen_bestaetigung | int(0) * 60 and (regenrate_sensor == '' or states(regenrate_sensor) in ['unknown', 'unavailable'] or states(regenrate_sensor) | float(0) > 0))) }}
     {% else %}
       {{ states(wetterdienst) in ['rainy', 'pouring', 'snowy-rainy', 'lightning-rainy', 'hail'] }}
     {% endif %}
@@ -1359,6 +1370,15 @@ trigger:
     to: "on"
     for:
       minutes: !input regen_bestaetigung
+    id: tracking
+
+  # v1.6.25: Regenrate steigt über 0, während der Sensor schon nass ist → jetzt
+  # bestätigt. Template statt numeric_state, damit ein leeres Feld nichts kaputt macht.
+  - platform: template
+    value_template: >-
+      {{ tv_regenrate_sensor != '' and tv_regensensor != ''
+         and states(tv_regenrate_sensor) | float(0) > 0
+         and (is_state(tv_regensensor, 'on') or states(tv_regensensor) | lower in ['nass', 'wet', 'rain', 'raining']) }}
     id: tracking
 
   - platform: state
@@ -1501,7 +1521,7 @@ trigger:
                else states(tv_wetterdienst) in ['windy', 'windy-variant'])
            or ((is_state(tv_regensensor, 'on') or states(tv_regensensor) | lower in ['nass', 'wet', 'rain', 'raining'])
                and (states(tv_wetterdienst) in ['rainy', 'pouring', 'snowy-rainy', 'lightning-rainy', 'hail']
-                    or (now() - states[tv_regensensor].last_changed).total_seconds() >= tv_regen_bestaetigung | int(0) * 60)
+                    or ((now() - states[tv_regensensor].last_changed).total_seconds() >= tv_regen_bestaetigung | int(0) * 60 and (tv_regenrate_sensor == '' or states(tv_regenrate_sensor) in ['unknown', 'unavailable'] or states(tv_regenrate_sensor) | float(0) > 0)))
                if tv_regensensor != '' and states(tv_regensensor) not in ['unknown', 'unavailable']
                else states(tv_wetterdienst) in ['rainy', 'pouring', 'snowy-rainy', 'lightning-rainy', 'hail'])
            or states(tv_aussentemperatur) | float(99) < 0.5
@@ -1942,7 +1962,7 @@ action:
                                        else states(wetterdienst) in ['windy', 'windy-variant'])
                                    or ((is_state(regensensor, 'on') or states(regensensor) | lower in ['nass', 'wet', 'rain', 'raining'])
                                        and (states(wetterdienst) in ['rainy', 'pouring', 'snowy-rainy', 'lightning-rainy', 'hail']
-                                            or (now() - states[regensensor].last_changed).total_seconds() >= regen_bestaetigung | int(0) * 60)
+                                            or ((now() - states[regensensor].last_changed).total_seconds() >= regen_bestaetigung | int(0) * 60 and (regenrate_sensor == '' or states(regenrate_sensor) in ['unknown', 'unavailable'] or states(regenrate_sensor) | float(0) > 0)))
                                        if regensensor != '' and states(regensensor) not in ['unknown', 'unavailable']
                                        else states(wetterdienst) in ['rainy', 'pouring', 'snowy-rainy', 'lightning-rainy', 'hail'])
                                    or states(aussentemperatur) | float(99) < 0.5
@@ -2515,17 +2535,15 @@ action:
             entity_id: "{{ logbuch }}"
           data:
             value: "{{ v_log }}"
-        # v1.6.24: Kein "Wetter OK"-Push, wenn der Regensensor nur kurz nass war
-        # (kürzer als die Regen-Bestätigung) – dann gab es auch keine Regen-Meldung.
+        # v1.6.24/25: "Wetter OK"-Push beim Trockenwerden des Regensensors nur, wenn das
+        # Panel wegen Regen eingefahren war. Sonst gab es keine Regenfahrt (nur Tropfen,
+        # Nebel, Tau) bzw. "Regen vorbei" wurde schon nach der Wartezeit gemeldet.
         - if:
             - condition: template
               value_template: >-
-                {% set kurz_nass = regensensor != '' and trigger.entity_id is defined
-                     and trigger.entity_id == regensensor
-                     and trigger.from_state is not none and trigger.to_state is not none
-                     and (trigger.to_state.last_changed - trigger.from_state.last_changed).total_seconds()
-                         < regen_bestaetigung | int(0) * 60 %}
-                {{ push_warnung and push_ziel != '' and not kurz_nass }}
+                {% set ohne_regenfahrt = regensensor != '' and trigger.entity_id is defined
+                     and trigger.entity_id == regensensor and not v_bereits_eingefahren %}
+                {{ push_warnung and push_ziel != '' and not ohne_regenfahrt }}
           then:
             - service: "{{ push_ziel }}"
               data:
@@ -2635,8 +2653,7 @@ action:
                     {% set regen_jetzt = (is_state(regensensor, 'on') or
                          states(regensensor) | lower in ['nass', 'wet', 'rain', 'raining'])
                        and (states(wetterdienst) in ['rainy', 'pouring', 'snowy-rainy', 'lightning-rainy', 'hail']
-                            or (now() - states[regensensor].last_changed).total_seconds()
-                               >= regen_bestaetigung | int(0) * 60) %}
+                            or ((now() - states[regensensor].last_changed).total_seconds() >= regen_bestaetigung | int(0) * 60 and (regenrate_sensor == '' or states(regenrate_sensor) in ['unknown', 'unavailable'] or states(regenrate_sensor) | float(0) > 0))) %}
                   {% else %}
                     {% set regen_jetzt = states(wetterdienst) in ['rainy', 'pouring', 'snowy-rainy', 'lightning-rainy', 'hail'] %}
                   {% endif %}
@@ -2690,8 +2707,7 @@ action:
                         {{ not ((is_state(regensensor, 'on') or
                                  states(regensensor) | lower in ['nass', 'wet', 'rain', 'raining'])
                                 and (states(wetterdienst) in ['rainy', 'pouring', 'snowy-rainy', 'lightning-rainy', 'hail']
-                                     or (now() - states[regensensor].last_changed).total_seconds()
-                                        >= regen_bestaetigung | int(0) * 60)) }}
+                                     or ((now() - states[regensensor].last_changed).total_seconds() >= regen_bestaetigung | int(0) * 60 and (regenrate_sensor == '' or states(regenrate_sensor) in ['unknown', 'unavailable'] or states(regenrate_sensor) | float(0) > 0)))) }}
                       {% else %}
                         {{ states(wetterdienst) not in ['rainy', 'pouring', 'snowy-rainy', 'lightning-rainy', 'hail'] }}
                       {% endif %}
